@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "新岗 · BOSS 找岗助手",
+  "version": "2.1.0",
+  "description": "BOSS 直聘求职全流程助手：按 Tab 筛选、JD 高亮批注笔记、公司拉黑、招呼模板、投递看板与本地 Markdown 同步。",
+  "permissions": ["storage"],
+  "host_permissions": ["https://www.zhipin.com/*"],
+  "icons": {"16":"16.png","32":"32.png","48":"48.png","128":"128.png"},
+  "action": {"default_popup":"popup.html","default_title":"新岗 · 筛选保存、区域过滤与岗位去重"},
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["https://www.zhipin.com/web/geek/*"],
+    "js": ["core.js", "content.js", "records.js", "chat.js"],
+    "run_at": "document_idle"
+  }, {
+    "matches": ["https://www.zhipin.com/job_detail/*"],
+    "js": ["core.js", "records.js"],
+    "run_at": "document_idle"
+  }]
+}

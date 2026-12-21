@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>新岗 · BOSS 找岗助手</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <rect width="24" height="24" rx="6" fill="#1B1917"/>
+          <path d="M12 4.5V7" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M6.7 6.8L8.4 8.5" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M17.3 6.8L15.6 8.5" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M6.5 15.5A5.5 5.5 0 0 1 17.5 15.5Z" fill="#DF4B24"/>
+          <path d="M4.5 16.5H19.5" stroke="#FAF7F2" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M7.5 19.2H16.5" stroke="#A69F95" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1 class="brand-name">新岗</h1>
+        <span class="brand-sub">BOSS 找岗助手</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <button
+        id="open-dashboard-btn"
+        type="button"
+        class="btn btn-subtle btn-xs header-dashboard-btn"
+        title="打开求职看板与本地 Markdown 同步"
+      >
+        <span>看板</span>
+        <span id="dashboard-count" class="tab-badge" hidden>0</span>
+      </button>
+      <span id="page-pill" class="pill pill-muted">检测中</span>
+    </div>
+  </header>
+
+  <nav class="popup-tabs" role="tablist" aria-label="功能分区">
+    <button
+      id="tab-btn-filter"
+      type="button"
+      class="popup-tab is-active"
+      role="tab"
+      aria-selected="true"
+      aria-controls="panel-filter"
+      data-tab="filter"
+    >
+      <span class="popup-tab-label">筛岗</span>
+    </button>
+    <button
+      id="tab-btn-rules"
+      type="button"
+      class="popup-tab"
+      role="tab"
+      aria-selected="false"
+      aria-controls="panel-rules"
+      data-tab="rules"
+      tabindex="-1"
+    >
+      <span class="popup-tab-label">高亮·拉黑</span>
+      <span id="tab-rules-badge" class="tab-badge" hidden>0</span>
+    </button>
+    <button
+      id="tab-btn-chat"
+      type="button"
+      class="popup-tab"
+      role="tab"
+      aria-selected="false"
+      aria-controls="panel-chat"
+      data-tab="chat"
+      tabindex="-1"
+    >
+      <span class="popup-tab-label">招呼</span>
+    </button>
+  </nav>
+
+  <main class="main">
+    <div id="panel-filter" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-filter">
+      <section class="card stats-card" aria-label="本页去重与已看控制">
+        <div id="stats-panel" class="stats-panel is-muted">
+          <div class="stats-main">
+            <span id="stats-headline" class="stats-headline">正在读取当前页面…</span>
+            <span id="stats-total" class="stats-total" hidden></span>
+            <button
+              id="toggle-hidden-list-btn"
+              type="button"
+              class="btn btn-subtle btn-xs stats-list-btn"
+              aria-expanded="false"
+              aria-controls="hidden-list-panel"
+              hidden
+            >查看清单</button>
+          </div>
+          <div id="stats-detail" class="stats-detail">打开 BOSS 职位页后可查看本页去重统计</div>
+        </div>
+
+        <div class="control-row seen-control-row">
+          <label
+            class="switch-inline"
+            for="hide-seen-toggle"
+            title="自动隐藏点开过的岗位（不影响手动隐藏）"
+          >
+            <span class="switch">
+              <input id="hide-seen-toggle" type="checkbox" checked>
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+            <span class="switch-title">隐藏已看岗位</span>
+          </label>
+          <div class="control-row-right">
+            <span class="seen-count-wrap">
+              <span class="seen-dot" aria-hidden="true"></span>
+              <span>已看</span>
+              <strong id="seen-count" class="seen-count">0</strong>
+            </span>
+            <button
+              id="clear-seen-btn"
+              type="button"
+              class="btn btn-ghost btn-xs"
+              aria-label="清空已看记录"
+              disabled
+            >清空</button>
+          </div>
+        </div>
+
+        <div id="clear-confirm" class="confirm-bar" hidden>
+          <span id="clear-confirm-text" class="confirm-text">确认清空已看记录？不影响手动隐藏、常用筛选、Tab 筛选与排除词。</span>
+          <div class="confirm-actions">
+            <button id="clear-confirm-yes" type="button" class="btn btn-danger btn-xs">确认清空</button>
+            <button id="clear-confirm-no" type="button" class="btn btn-subtle btn-xs">取消</button>
+          </div>
+        </div>
+
+        <div class="control-row manual-control-row">
+          <button
+            id="manual-hidden-link"
+            type="button"
+            class="manual-count-link"
+            title="查看全部手动隐藏的岗位清单"
+            aria-expanded="false"
+            aria-controls="hidden-list-panel"
+            disabled
+          >
+            <span class="hidden-dot" aria-hidden="true"></span>
+            <span>手动隐藏</span>
+            <strong id="manual-hidden-count" class="seen-count">0</strong>
+            <span>个</span>
+            <span class="manual-count-arrow" aria-hidden="true">›</span>
+          </button>
+          <div class="hidden-actions">
+            <button
+              id="toggle-manual-hidden-btn"
+              type="button"
+              class="btn btn-subtle btn-xs"
+              title="临时显示手动隐藏的岗位以便恢复"
+              aria-pressed="false"
+              disabled
+            >页面显示</button>
+            <button
+              id="clear-manual-hidden-btn"
+              type="button"
+              class="btn btn-ghost btn-xs"
+              aria-label="清空手动隐藏记录"
+              disabled
+            >清空</button>
+          </div>
+        </div>
+
+        <div id="clear-manual-hidden-confirm" class="confirm-bar" hidden>
+          <span id="clear-manual-hidden-confirm-text" class="confirm-text">确认清空手动隐藏记录？不影响已看记录、常用筛选、Tab 筛选与排除词。</span>
+          <div class="confirm-actions">
+            <button id="clear-manual-hidden-confirm-yes" type="button" class="btn btn-danger btn-xs">确认清空</button>
+            <button id="clear-manual-hidden-confirm-no" type="button" class="btn btn-subtle btn-xs">取消</button>
+          </div>
+        </div>
+
+        <div id="hidden-list-panel" class="hidden-list-panel" hidden>
+          <div class="hidden-list-head">
+            <div class="hidden-list-tabs" role="tablist" aria-label="已隐藏岗位清单视图">
+              <button
+                id="hidden-list-tab-page"
+                type="button"
+                class="hidden-list-tab is-active"
+                role="tab"
+                aria-selected="true"
+                data-view="page"
+              >本页隐藏 (0)</button>
+              <button
+                id="hidden-list-tab-manual"
+                type="button"
+                class="hidden-list-tab"
+                role="tab"
+                aria-selected="false"
+                data-view="manual"
+              >全部手动隐藏 (0)</button>
+            </div>
+            <button id="close-hidden-list-btn" type="button" class="btn btn-subtle btn-xs hidden-list-close">收起</button>
+          </div>
+
+          <div id="hidden-list-empty" class="empty-list hidden-list-empty" hidden></div>
+          <ul id="hidden-jobs-list" class="hidden-jobs-list" hidden></ul>
+        </div>
+      </section>
+
+      <section class="card tab-filter-card" aria-label="Tab 筛选">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 class="section-title">Tab 筛选</h2>
+            <span id="tab-filter-status" class="pill pill-muted">未设置</span>
+          </div>
+          <span class="section-hint">按 Tab 独立记住</span>
+        </div>
+
+        <div
+          id="tab-scope-pills"
+          class="scope-pills"
+          role="tablist"
+          aria-label="选择要配置的 Tab"
+        ></div>
+
+        <div id="tab-scope-note" class="tab-scope-note">对所有未单独配置的 Tab 生效，作为全局兜底筛选。</div>
+
+        <form id="tab-filter-form" class="tab-filter-form">
+          <div class="filter-grid-2">
+            <label class="filter-field" for="include-areas-input">
+              <span class="filter-label">指定区域（只看）</span>
+              <input
+                id="include-areas-input"
+                class="input input-compact"
+                type="text"
+                autocomplete="off"
+                placeholder="如：滨江区, 余杭区"
+              >
+            </label>
+
+            <label class="filter-field" for="exclude-areas-input">
+              <span class="filter-label">排除区域（屏蔽）</span>
+              <input
+                id="exclude-areas-input"
+                class="input input-compact"
+                type="text"
+                autocomplete="off"
+                placeholder="如：萧山区, 临港"
+              >
+            </label>
+          </div>
+
+          <div class="salary-row">
+            <span class="filter-label">薪资范围（K）</span>
+            <div class="salary-inputs">
+              <input
+                id="min-salary-input"
+                class="input input-compact salary-input"
+                type="number"
+                min="1"
+                max="999"
+                step="1"
+                inputmode="numeric"
+                placeholder="最低"
+                aria-label="最低薪资（K）"
+              >
+              <span class="salary-sep" aria-hidden="true">-</span>
+              <input
+                id="max-salary-input"
+                class="input input-compact salary-input"
+                type="number"
+                min="1"
+                max="999"
+                step="1"
+                inputmode="numeric"
+                placeholder="最高"
+                aria-label="最高薪资（K）"
+              >
+            </div>
+          </div>
+
+          <div class="chip-section">
+            <span class="filter-label">经验</span>
+            <div id="experience-chips" class="chip-group" role="group" aria-label="经验要求"></div>
+          </div>
+
+          <div class="chip-section">
+            <span class="filter-label">学历</span>
+            <div id="degree-chips" class="chip-group" role="group" aria-label="学历要求"></div>
+          </div>
+
+          <div class="chip-section">
+            <span class="filter-label">活跃度</span>
+            <div id="activity-chips" class="chip-group" role="radiogroup" aria-label="招聘者活跃度"></div>
+          </div>
+
+          <div class="filter-field">
+            <input
+              id="include-keywords-input"
+              class="input input-compact"
+              type="text"
+              autocomplete="off"
+              placeholder="包含关键词（选填，匹配职位名或标签，如：AI, 大模型）"
+              aria-label="包含关键词"
+            >
+          </div>
+
+          <div class="tab-filter-footer">
+            <span class="filter-tip">切换 Tab 自动生效，刷新保留</span>
+            <div class="filter-actions">
+              <button id="clear-tab-filter-btn" type="button" class="btn btn-ghost btn-sm" disabled>清空</button>
+              <button id="save-tab-filter-btn" type="submit" class="btn btn-secondary btn-sm">保存筛选</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <details id="presets-accordion" class="card accordion-card">
+        <summary class="accordion-summary">
+          <span class="accordion-summary-left">
+            <span class="section-title">网址搜索预设</span>
+            <span id="presets-accordion-status" class="pill pill-muted">0 个</span>
+          </span>
+          <span class="accordion-summary-right">
+            <svg class="accordion-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4.25 6.25L8 10L11.75 6.25" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+        </summary>
+
+        <div class="accordion-body">
+          <div class="accordion-subblock" aria-label="当前筛选">
+            <div id="search-active-view" hidden>
+              <div class="accordion-subhead">
+                <span class="accordion-subtitle">当前网址筛选</span>
+                <span id="current-badge" class="pill pill-muted" hidden></span>
+              </div>
+              <div class="summary-box">
+                <div class="summary-label">实际保存条件</div>
+                <div id="current-summary" class="summary-value"></div>
+                <div class="summary-hint">保存网址筛选条件及当前区域筛选。</div>
+              </div>
+              <form id="save-preset-form" class="save-form">
+                <input
+                  id="preset-name-input"
+                  class="input"
+                  type="text"
+                  maxlength="48"
+                  autocomplete="off"
+                  placeholder="为这组筛选条件命名"
+                  aria-label="常用筛选名称"
+                >
+                <button id="save-preset-btn" type="submit" class="btn btn-primary">保存</button>
+              </form>
+            </div>
+
+            <div id="search-empty-view" class="empty-search">
+              <div class="empty-search-copy">
+                <div id="empty-search-title" class="empty-search-title">从搜索职位页开始筛选</div>
+                <div id="empty-search-desc" class="empty-search-desc">支持保存关键词、城市、经验、学历、薪资、融资、规模及区域筛选。</div>
+              </div>
+              <button id="open-boss-btn" type="button" class="btn btn-primary btn-sm">打开 BOSS 搜索</button>
+            </div>
+          </div>
+
+          <div class="accordion-divider"></div>
+
+          <div class="accordion-subblock" aria-label="常用筛选">
+            <div class="accordion-subhead">
+              <div class="section-title-group">
+                <span class="accordion-subtitle">已保存预设</span>
+                <span id="presets-count" class="count-badge">0</span>
+              </div>
+              <span class="section-hint">点击新标签页打开</span>
+            </div>
+
+            <div id="presets-empty" class="empty-list">
+              保存后，下次点这里就能直接恢复筛选。
+            </div>
+            <ul id="presets-list" class="presets-list" hidden></ul>
+          </div>
+        </div>
+      </details>
+
+      <details id="exclude-accordion" class="card accordion-card">
+        <summary class="accordion-summary">
+          <span class="accordion-summary-left">
+            <span class="section-title">全局排除词</span>
+            <span id="exclude-status" class="pill pill-muted">未设置</span>
+          </span>
+          <span class="accordion-summary-right">
+            <span class="section-hint">职位/公司名</span>
+            <svg class="accordion-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4.25 6.25L8 10L11.75 6.25" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+        </summary>
+
+        <div class="accordion-body">
+          <form id="exclude-form" class="exclude-form">
+            <textarea
+              id="exclude-input"
+              class="textarea"
+              rows="2"
+              placeholder="逗号或换行分隔，如：外包, 销售, 驻场"
+              aria-label="职位名或公司名排除词"
+            ></textarea>
+            <div class="exclude-footer">
+              <span class="exclude-tip">修改后点击保存立即生效</span>
+              <button id="save-exclude-btn" type="submit" class="btn btn-secondary btn-sm">保存排除词</button>
+            </div>
+          </form>
+        </div>
+      </details>
+    </div>
+
+    <div id="panel-rules" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-rules" hidden>
+      <section class="card highlight-card" aria-label="JD 关键词高亮">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 class="section-title">JD 高亮</h2>
+            <span id="highlight-status" class="pill pill-muted">未设置</span>
+          </div>
+          <span class="section-hint">右侧 JD 自动标色</span>
+        </div>
+
+        <form id="highlight-form" class="highlight-form">
+          <label class="filter-field" for="hl-positive-input">
+            <span class="filter-label hl-label-row">
+              <span class="hl-dot hl-dot-pos" aria-hidden="true"></span>
+              <span>加分词（绿底高亮）</span>
+            </span>
+            <textarea
+              id="hl-positive-input"
+              class="textarea textarea-compact"
+              rows="2"
+              placeholder="逗号或换行分隔，如：Agent, RAG, 工作流"
+            ></textarea>
+          </label>
+
+          <label class="filter-field" for="hl-negative-input">
+            <span class="filter-label hl-label-row">
+              <span class="hl-dot hl-dot-neg" aria-hidden="true"></span>
+              <span>雷点词（红底标红）</span>
+            </span>
+            <textarea
+              id="hl-negative-input"
+              class="textarea textarea-compact"
+              rows="2"
+              placeholder="逗号或换行分隔，如：外包, 驻场, 出差"
+            ></textarea>
+          </label>
+
+          <div class="card-footer-actions">
+            <button id="reset-highlight-btn" type="button" class="btn btn-ghost btn-sm">恢复默认</button>
+            <button id="save-highlight-btn" type="submit" class="btn btn-secondary btn-sm">保存高亮</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card blocked-companies-card" aria-label="已拉黑公司">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 class="section-title">已拉黑公司</h2>
+            <span id="blocked-companies-count" class="count-badge">0</span>
+          </div>
+          <button id="clear-blocked-companies-btn" type="button" class="btn btn-ghost btn-xs" disabled>清空</button>
+        </div>
+
+        <form id="add-blocked-company-form" class="save-form blocked-add-form">
+          <input
+            id="add-blocked-company-input"
+            class="input input-compact"
+            type="text"
+            maxlength="80"
+            autocomplete="off"
+            placeholder="输入公司全称拉黑"
+            aria-label="输入公司全称拉黑"
+          >
+          <button type="submit" class="btn btn-secondary btn-sm">拉黑</button>
+        </form>
+
+        <div id="clear-blocked-confirm" class="confirm-bar" hidden>
+          <span id="clear-blocked-confirm-text" class="confirm-text">确认清空所有已拉黑公司？</span>
+          <div class="confirm-actions">
+            <button id="clear-blocked-confirm-yes" type="button" class="btn btn-danger btn-xs">确认清空</button>
+            <button id="clear-blocked-confirm-no" type="button" class="btn btn-subtle btn-xs">取消</button>
+          </div>
+        </div>
+
+        <div id="blocked-companies-empty" class="empty-list">
+          暂无拉黑公司；可在 BOSS 岗位卡上点「拉黑公司」一键屏蔽。
+        </div>
+        <ul id="blocked-companies-list" class="blocked-list" hidden></ul>
+      </section>
+    </div>
+
+    <div id="panel-chat" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-chat" hidden>
+      <section class="card templates-card" aria-label="开场白模板">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 class="section-title">开场白模板</h2>
+            <span id="templates-count" class="count-badge">0</span>
+          </div>
+          <span class="section-hint">沟通页一键填入</span>
+        </div>
+
+        <div class="templates-note">
+          支持 {岗位} 和 {公司} 自动替换；点击仅填入输入框，不会自动发送。
+        </div>
+
+        <div id="templates-empty" class="empty-list" hidden>
+          暂无话术模板，点击下方「+ 新增模板」或「恢复默认」。
+        </div>
+        <div id="templates-list" class="templates-list"></div>
+
+        <div class="templates-footer">
+          <div class="templates-footer-left">
+            <button id="add-template-btn" type="button" class="btn btn-subtle btn-sm">+ 新增模板</button>
+            <button id="reset-templates-btn" type="button" class="btn btn-ghost btn-sm">恢复默认</button>
+          </div>
+          <button id="save-templates-btn" type="button" class="btn btn-secondary btn-sm">保存模板</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="core.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

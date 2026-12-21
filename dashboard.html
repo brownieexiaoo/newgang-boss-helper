@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>新岗 · 求职看板与本地文档同步</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+            <rect width="24" height="24" rx="6" fill="#1B1917"/>
+            <path d="M12 4.5V7" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M6.7 6.8L8.4 8.5" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M17.3 6.8L15.6 8.5" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M6.5 15.5A5.5 5.5 0 0 1 17.5 15.5Z" fill="#DF4B24"/>
+            <path d="M4.5 16.5H19.5" stroke="#FAF7F2" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M7.5 19.2H16.5" stroke="#A69F95" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h1 class="topbar-title">新岗 · 求职看板</h1>
+        <span id="total-count-pill" class="pill pill-muted">共 0 个岗位</span>
+      </div>
+
+      <div class="topbar-actions" aria-label="本地目录同步、导出与备份">
+        <div class="topbar-sync-group">
+          <span id="dir-status" class="dir-status" title="当前绑定的本地同步目录">
+            <span class="dir-status-dot" aria-hidden="true"></span>
+            <span id="dir-status-text">未绑定目录</span>
+          </span>
+          <button id="pick-dir-btn" type="button" class="btn btn-subtle btn-sm">选择文件夹</button>
+          <button id="sync-dir-btn" type="button" class="btn btn-primary btn-sm">同步本地 Markdown</button>
+        </div>
+
+        <span class="topbar-sep" aria-hidden="true"></span>
+
+        <div class="export-group" role="group" aria-label="导出与备份">
+          <button id="download-summary-md-btn" type="button" class="btn btn-bar btn-xs">汇总 .md</button>
+          <button id="export-csv-btn" type="button" class="btn btn-bar btn-xs">导出 .csv</button>
+          <span class="export-group-sep" aria-hidden="true"></span>
+          <button id="export-json-btn" type="button" class="btn btn-bar btn-xs">备份 JSON</button>
+          <button id="import-json-btn" type="button" class="btn btn-bar btn-xs">恢复 JSON</button>
+          <input id="import-json-input" type="file" accept="application/json,.json" hidden>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section class="funnel-strip" aria-label="投递阶段漏斗与筛选">
+    <div class="funnel-card">
+      <div id="funnel-filters" class="funnel-track" role="tablist" aria-label="按投递阶段筛选"></div>
+      <button id="clear-demo-btn" type="button" class="funnel-clear-demo-btn" hidden>清空示例数据</button>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <aside class="pipeline-pane" aria-label="岗位投递列表">
+      <div class="pipeline-controls">
+        <div class="search-row">
+          <div class="search-wrap">
+            <svg class="search-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+            <input
+              id="search-input"
+              class="input search-input"
+              type="search"
+              autocomplete="off"
+              placeholder="搜索岗位、公司、地区、笔记或批注…"
+              aria-label="搜索岗位、公司、地区、笔记或批注"
+            >
+          </div>
+          <button id="new-job-btn" type="button" class="btn btn-primary btn-sm">+ 新增岗位</button>
+        </div>
+      </div>
+
+      <div class="pipeline-body">
+        <ul id="records-list" class="records-list" role="list" aria-label="已追踪岗位列表" hidden></ul>
+
+        <div id="records-empty" class="records-empty">
+          <div class="empty-illustration" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none">
+              <rect width="24" height="24" rx="7" fill="#F2EDE4"/>
+              <path d="M6.5 15A5.5 5.5 0 0 1 17.5 15Z" fill="#E39782"/>
+              <path d="M4.5 16.2H19.5" stroke="#B5AA9A" stroke-width="1.5" stroke-linecap="round"/>
+              <path d="M7.5 18.8H16.5" stroke="#CFC6B8" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div id="records-empty-title" class="empty-title">还没有追踪中的岗位</div>
+          <p id="records-empty-desc" class="empty-desc">
+            在 BOSS 直聘职位详情页点击顶部追踪栏即可自动归档，或点击上方「+ 新增岗位」手动录入机会。
+          </p>
+          <div class="empty-actions">
+            <button id="records-empty-action" type="button" class="btn btn-subtle btn-sm">+ 手动新增岗位</button>
+            <button id="load-demo-btn" type="button" class="btn btn-ghost btn-sm">加载 2 条示例档案</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <section class="detail-pane" aria-label="岗位详情与求职笔记">
+      <div id="editor-empty" class="editor-empty card">
+        <div class="editor-empty-inner">
+          <div class="editor-empty-badge">求职档案工作台</div>
+          <h2 class="editor-empty-title">选择一个岗位开始记录</h2>
+          <p class="editor-empty-desc">
+            集中管理每个机会的投递阶段、下一步面试安排、Markdown 面试复盘笔记与 JD 划词批注，并一键同步到本地文件夹生成独立文档与汇总表。
+          </p>
+          <div class="editor-empty-tips">
+            <div class="tip-item">
+              <span class="tip-key">BOSS 联动</span>
+              <span>职位页标记状态或划词批注后自动同步到此看板</span>
+            </div>
+            <div class="tip-item">
+              <span class="tip-key">快捷键</span>
+              <span>编辑笔记或字段时按 Ctrl / Cmd + S 立即保存</span>
+            </div>
+            <div class="tip-item">
+              <span class="tip-key">本地文档</span>
+              <span>绑定目录后可一键写入独立 .md 与投递汇总表</span>
+            </div>
+          </div>
+          <div class="editor-empty-actions">
+            <button id="editor-empty-new-btn" type="button" class="btn btn-primary">+ 新增岗位</button>
+            <button id="editor-empty-demo-btn" type="button" class="btn btn-subtle">加载 2 条示例档案</button>
+          </div>
+        </div>
+      </div>
+
+      <article id="editor-view" class="editor-view" hidden>
+        <section class="card editor-header-card" aria-label="岗位基本信息">
+          <div class="editor-head-top">
+            <div class="editor-title-block">
+              <input
+                id="editor-title"
+                class="title-input"
+                type="text"
+                maxlength="120"
+                autocomplete="off"
+                placeholder="未命名岗位"
+                aria-label="岗位名称"
+              >
+              <div class="meta-edit-row">
+                <label class="meta-chip-field">
+                  <span class="meta-chip-label">公司</span>
+                  <input
+                    id="editor-company"
+                    class="meta-inline-input"
+                    type="text"
+                    maxlength="80"
+                    autocomplete="off"
+                    placeholder="填写公司"
+                  >
+                </label>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <label class="meta-chip-field">
+                  <span class="meta-chip-label">薪资</span>
+                  <input
+                    id="editor-salary"
+                    class="meta-inline-input meta-inline-salary"
+                    type="text"
+                    maxlength="40"
+                    autocomplete="off"
+                    placeholder="如 25-35K"
+                  >
+                </label>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <label class="meta-chip-field">
+                  <span class="meta-chip-label">地区</span>
+                  <input
+                    id="editor-area"
+                    class="meta-inline-input"
+                    type="text"
+                    maxlength="60"
+                    autocomplete="off"
+                    placeholder="城市 / 区域"
+                  >
+                </label>
+                <span id="editor-hr-active" class="pill pill-ok" hidden></span>
+              </div>
+            </div>
+
+            <div class="editor-head-actions">
+              <a
+                id="editor-open-url-btn"
+                class="btn btn-subtle btn-sm"
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+              >打开原岗位 ↗</a>
+              <button id="editor-download-md-btn" type="button" class="btn btn-subtle btn-sm">下载 .md</button>
+              <button id="editor-delete-btn" type="button" class="btn btn-ghost btn-sm">删除</button>
+            </div>
+          </div>
+
+          <div id="editor-delete-confirm" class="confirm-bar" hidden>
+            <span class="confirm-text">确认永久删除该岗位记录及其笔记与批注？此操作不可撤销。</span>
+            <div class="confirm-actions">
+              <button id="editor-delete-confirm-yes" type="button" class="btn btn-danger btn-xs">确认删除</button>
+              <button id="editor-delete-confirm-no" type="button" class="btn btn-subtle btn-xs">取消</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="pipeline-editor-block">
+            <div class="field-head-row">
+              <span class="field-label">当前阶段</span>
+              <span id="editor-updated-at" class="field-meta"></span>
+            </div>
+            <div id="editor-stages" class="stage-selector" role="radiogroup" aria-label="选择岗位阶段"></div>
+          </div>
+
+          <div class="next-step-bar">
+            <label class="next-step-field" for="editor-next-step">
+              <span class="field-label">下一步 / 面试时间</span>
+              <input
+                id="editor-next-step"
+                class="input"
+                type="text"
+                maxlength="160"
+                autocomplete="off"
+                placeholder="如：周四 15:00 一面（腾讯会议），重点准备 RAG 架构复盘"
+              >
+            </label>
+            <div class="save-action-wrap">
+              <span id="editor-dirty-hint" class="dirty-hint" hidden>有未保存修改 · ⌘S</span>
+              <button id="editor-save-btn" type="button" class="btn btn-secondary">保存修改</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card editor-section-card" aria-label="面试与笔试笔记">
+          <div class="section-head">
+            <div class="section-title-group">
+              <h2 class="section-title">面试与笔试笔记</h2>
+              <span class="pill pill-muted">Markdown</span>
+            </div>
+            <span class="section-hint">按 Ctrl / Cmd + S 快速保存</span>
+          </div>
+          <textarea
+            id="editor-memo"
+            class="textarea memo-textarea"
+            rows="8"
+            placeholder="记录一面/二面高频问题、业务拆解思路、反问清单、薪资沟通要点或笔试复盘…"
+            aria-label="面试与笔试笔记"
+          ></textarea>
+        </section>
+
+        <section class="card editor-section-card" aria-label="JD 划词批注">
+          <div class="section-head">
+            <div class="section-title-group">
+              <h2 class="section-title">JD 划词批注</h2>
+              <span id="editor-annotations-count" class="count-badge">0</span>
+            </div>
+            <span class="section-hint">支持在 BOSS 职位页划词收集或在此手动补充</span>
+          </div>
+
+          <div id="editor-annotations-empty" class="empty-inline">
+            暂无批注。可将 JD 核心职责、加分项或疑问点摘录在下方。
+          </div>
+          <ul id="editor-annotations-list" class="annotations-list" hidden></ul>
+
+          <form id="add-annotation-form" class="add-annotation-form">
+            <div class="ann-form-head">
+              <span class="ann-form-title">+ 添加批注</span>
+              <div id="ann-color-picker" class="color-picker" role="radiogroup" aria-label="批注标签颜色"></div>
+            </div>
+            <div class="ann-form-fields">
+              <input
+                id="ann-quote-input"
+                class="input input-compact"
+                type="text"
+                maxlength="500"
+                autocomplete="off"
+                placeholder="摘录 JD 原文句子（选填，若留空则仅保存批注内容）"
+                aria-label="JD 原文摘录"
+              >
+              <div class="ann-note-row">
+                <input
+                  id="ann-note-input"
+                  class="input input-compact"
+                  type="text"
+                  maxlength="500"
+                  autocomplete="off"
+                  placeholder="写下理解、匹配点或面试待确认问题…"
+                  aria-label="批注内容"
+                >
+                <button id="ann-add-btn" type="submit" class="btn btn-subtle btn-sm">添加</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <section class="card editor-section-card" aria-label="流程时间线">
+          <div class="section-head">
+            <div class="section-title-group">
+              <h2 class="section-title">流程时间线</h2>
+              <span id="editor-history-count" class="count-badge">0</span>
+            </div>
+            <span class="section-hint">每次阶段变更自动记录</span>
+          </div>
+          <ol id="editor-history" class="history-timeline"></ol>
+        </section>
+
+        <section class="card editor-section-card jd-card" aria-label="JD 原文备份">
+          <details id="editor-jd-details" class="jd-details">
+            <summary class="jd-summary">
+              <div class="section-title-group">
+                <span class="jd-chevron" aria-hidden="true">▸</span>
+                <h2 class="section-title">JD 原文备份</h2>
+                <span id="editor-jd-length" class="pill pill-muted">未录入</span>
+              </div>
+              <button id="editor-copy-jd-btn" type="button" class="btn btn-subtle btn-xs">复制 JD</button>
+            </summary>
+            <div class="jd-body">
+              <textarea
+                id="editor-jd-text"
+                class="textarea jd-textarea"
+                rows="10"
+                placeholder="在 BOSS 职位页加入追踪时会自动抓取 JD 原文；手动新增的岗位也可在此粘贴备份。"
+                aria-label="JD 原文备份"
+              ></textarea>
+            </div>
+          </details>
+        </section>
+      </article>
+    </section>
+  </main>
+
+  <div id="new-job-modal" class="modal-backdrop" hidden>
+    <div class="modal-dialog card" role="dialog" aria-modal="true" aria-labelledby="new-job-modal-title">
+      <div class="modal-head">
+        <h2 id="new-job-modal-title" class="modal-title">新增岗位</h2>
+        <button id="new-job-close-btn" type="button" class="modal-close" aria-label="关闭弹窗">×</button>
+      </div>
+      <form id="new-job-form" class="modal-form">
+        <label class="modal-field" for="new-job-title">
+          <span class="field-label">岗位名称 <span class="required-mark">*</span></span>
+          <input
+            id="new-job-title"
+            class="input"
+            type="text"
+            maxlength="120"
+            required
+            autocomplete="off"
+            placeholder="如：AI 产品经理（Agent / 工作流方向）"
+          >
+        </label>
+
+        <div class="modal-grid-2">
+          <label class="modal-field" for="new-job-company">
+            <span class="field-label">公司名称</span>
+            <input
+              id="new-job-company"
+              class="input"
+              type="text"
+              maxlength="80"
+              autocomplete="off"
+              placeholder="如：某某科技"
+            >
+          </label>
+          <label class="modal-field" for="new-job-salary">
+            <span class="field-label">薪资范围</span>
+            <input
+              id="new-job-salary"
+              class="input"
+              type="text"
+              maxlength="40"
+              autocomplete="off"
+              placeholder="如：25-35K·14薪"
+            >
+          </label>
+        </div>
+
+        <div class="modal-grid-2">
+          <label class="modal-field" for="new-job-area">
+            <span class="field-label">城市 / 区域</span>
+            <input
+              id="new-job-area"
+              class="input"
+              type="text"
+              maxlength="60"
+              autocomplete="off"
+              placeholder="如：杭州 · 滨江区"
+            >
+          </label>
+          <label class="modal-field" for="new-job-url">
+            <span class="field-label">岗位链接（选填）</span>
+            <input
+              id="new-job-url"
+              class="input"
+              type="url"
+              maxlength="500"
+              autocomplete="off"
+              placeholder="https://www.zhipin.com/job_detail/..."
+            >
+          </label>
+        </div>
+
+        <div class="modal-field">
+          <span class="field-label" id="new-job-stage-label">初始阶段</span>
+          <div
+            id="new-job-stage-pills"
+            class="stage-selector stage-selector-compact"
+            role="radiogroup"
+            aria-labelledby="new-job-stage-label"
+          ></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="new-job-cancel-btn" type="button" class="btn btn-subtle">取消</button>
+          <button id="new-job-submit-btn" type="submit" class="btn btn-primary">创建并打开</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="core.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>
