@@ -17,10 +17,18 @@
 
 ## 安装
 
-1. 克隆或下载并解压本仓库（根目录包含 `manifest.json`）。
-2. 打开 `chrome://extensions/`（Edge 用 `edge://extensions/`），开启「开发者模式」。
-3. 点击「加载已解压的扩展程序」，直接选择仓库目录 `newgang-boss-helper`。安装后请保留该目录。
+### 方式一：从 Releases 下载安装（推荐，无需 Git）
+
+1. 打开右侧 [Releases](https://github.com/brownieexiaoo/newgang-boss-helper/releases/latest)，下载附件 `newgang-boss-helper-vX.Y.Z.zip` 并解压。
+2. Chrome 打开 `chrome://extensions/`（Edge 用 `edge://extensions/`），开启右上角「开发者模式」。
+3. 点击「加载已解压的扩展程序」，选择解压后的 `newgang-boss-helper` 文件夹（安装后请保留该文件夹）。
 4. 将「新岗」固定到浏览器工具栏，刷新已打开的 BOSS 页面即可使用。
+
+### 方式二：克隆源码安装（适合二次开发）
+
+1. 克隆本仓库（根目录包含 `manifest.json`）：`git clone https://github.com/brownieexiaoo/newgang-boss-helper.git`
+2. 在 `chrome://extensions/` 开启「开发者模式」，点击「加载已解压的扩展程序」，直接选择仓库目录 `newgang-boss-helper`。
+3. 固定「新岗」到工具栏并刷新 BOSS 页面即可。
 
 ## 开发与校验
 
