@@ -1,0 +1,18 @@
+{
+  "package": "pdfjs-dist",
+  "version": "6.5.438",
+  "build": "legacy/build",
+  "files": [
+    "pdf.min.mjs",
+    "pdf.worker.min.mjs",
+    "cmaps/",
+    "standard_fonts/"
+  ],
+  "licenses": [
+    "LICENSE",
+    "cmaps/LICENSE",
+    "standard_fonts/LICENSE_FOXIT",
+    "standard_fonts/LICENSE_LIBERATION"
+  ],
+  "wasmDisabled": true
+}

@@ -10,7 +10,7 @@
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <rect width="24" height="24" rx="6" fill="#1B1917"/>
+          <rect width="24" height="24" rx="6.5" fill="#1B1917"/>
           <path d="M12 4.5V7" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
           <path d="M6.7 6.8L8.4 8.5" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
           <path d="M17.3 6.8L15.6 8.5" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
@@ -19,12 +19,21 @@
           <path d="M7.5 19.2H16.5" stroke="#A69F95" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
       </div>
-      <div class="brand-text">
-        <h1 class="brand-name">新岗</h1>
-        <span class="brand-sub">BOSS 找岗助手</span>
-      </div>
+      <h1 class="brand-name">新岗</h1>
+      <span id="page-pill" class="pill pill-muted">检测中</span>
     </div>
     <div class="header-right">
+      <button
+        id="open-resume-panel-btn"
+        type="button"
+        class="btn btn-subtle btn-xs header-resume-btn"
+        title="打开 BOSS 在线简历并启用简历智能回填侧栏"
+      >
+        <svg class="btn-sparkle-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 1.5L9.55 6.45L14.5 8L9.55 9.55L8 14.5L6.45 9.55L1.5 8L6.45 6.45L8 1.5Z" fill="currentColor"/>
+        </svg>
+        <span>简历回填</span>
+      </button>
       <button
         id="open-dashboard-btn"
         type="button"
@@ -34,7 +43,6 @@
         <span>看板</span>
         <span id="dashboard-count" class="tab-badge" hidden>0</span>
       </button>
-      <span id="page-pill" class="pill pill-muted">检测中</span>
     </div>
   </header>
 
@@ -78,6 +86,18 @@
   </nav>
 
   <main class="main">
+    <section id="resume-quick-card" class="resume-quick-card" hidden>
+      <div class="resume-quick-copy">
+        <div class="resume-quick-title">当前在 BOSS 在线简历页</div>
+        <div class="resume-quick-desc">在侧栏导入 PDF 简历或读取本机解析记录，点开左侧表单后填入并手动保存。</div>
+      </div>
+      <button id="resume-quick-open-btn" type="button" class="btn btn-primary btn-xs resume-quick-btn">
+        <svg class="btn-sparkle-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 1.5L9.55 6.45L14.5 8L9.55 9.55L8 14.5L6.45 9.55L1.5 8L6.45 6.45L8 1.5Z" fill="currentColor"/>
+        </svg>
+        <span>打开侧栏</span>
+      </button>
+    </section>
     <div id="panel-filter" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-filter">
       <section class="card stats-card" aria-label="本页去重与已看控制">
         <div id="stats-panel" class="stats-panel is-muted">
@@ -502,7 +522,7 @@
         </div>
 
         <div class="templates-note">
-          支持 {岗位} 和 {公司} 自动替换；点击仅填入输入框，不会自动发送。
+          支持 <code class="var-chip">{岗位}</code> 和 <code class="var-chip">{公司}</code> 自动替换；点击仅填入输入框，不会自动发送。
         </div>
 
         <div id="templates-empty" class="empty-list" hidden>

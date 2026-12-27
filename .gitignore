@@ -7,3 +7,4 @@ node_modules/
 .env.*
 newgang-backup-*.json
 投递记录/
+native-host/run-host.sh
