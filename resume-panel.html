@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>新岗 · 简历回填</title>
+  <link rel="stylesheet" href="resume-panel.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <rect width="24" height="24" rx="6.5" fill="#1B1917"/>
+          <path d="M12 4.5V7" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M6.7 6.8L8.4 8.5" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M17.3 6.8L15.6 8.5" stroke="#F0643C" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M6.5 15.5A5.5 5.5 0 0 1 17.5 15.5Z" fill="#DF4B24"/>
+          <path d="M4.5 16.5H19.5" stroke="#FAF7F2" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M7.5 19.2H16.5" stroke="#A69F95" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1 class="brand-name">简历回填</h1>
+        <span class="brand-sub">Copilot</span>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <span id="sync-progress-pill" class="sync-pill" hidden>已同步 0/0</span>
+      <span id="connection-pill" class="conn-pill is-checking" title="BOSS 在线简历页连接状态">
+        <span id="connection-dot" class="status-dot" aria-hidden="true"></span>
+        <span id="connection-label">检测中</span>
+      </span>
+      <button id="clear-btn" type="button" class="btn btn-ghost btn-icon-text" disabled title="清空当前侧栏简历数据">清空</button>
+    </div>
+  </header>
+
+  <div id="connection-bar" class="connection-bar" hidden>
+    <p id="connection-bar-text" class="connection-bar-text"></p>
+    <button id="reconnect-btn" type="button" class="btn btn-subtle btn-xs">重新连接</button>
+  </div>
+
+  <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden>
+    <p id="status-banner-text" class="status-banner-text"></p>
+    <button id="status-dismiss-btn" type="button" class="status-dismiss-btn" aria-label="关闭提示">×</button>
+  </div>
+
+  <div class="context-bar-shell">
+    <section id="active-form-strip" class="context-sync-bar" aria-label="左侧表单状态">
+      <div class="context-sync-main">
+        <span id="active-form-dot" class="context-dot" aria-hidden="true"></span>
+        <div class="context-sync-copy">
+          <div class="context-sync-headline">
+            <span id="active-form-badge" class="context-badge">待命</span>
+            <span id="active-form-text" class="context-text">左侧点开任意编辑/添加表单，右侧将自动定位</span>
+          </div>
+        </div>
+      </div>
+      <div class="context-sync-actions">
+        <button id="focus-active-btn" type="button" class="btn btn-focus-chip" aria-pressed="false" hidden>仅看当前</button>
+        <button id="refresh-form-btn" type="button" class="btn btn-icon-ghost" aria-label="刷新左侧表单状态" title="刷新左侧表单状态">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2.5V5.5H10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <main class="main">
+    <section id="loaded-bar" class="loaded-bar" hidden>
+      <div class="loaded-bar-main">
+        <div class="loaded-bar-title">
+          <span id="loaded-source-pill" class="loaded-dot" aria-hidden="true">✓</span>
+          <span id="loaded-filename" class="loaded-filename"></span>
+        </div>
+        <div id="loaded-meta" class="loaded-meta"></div>
+      </div>
+      <div class="loaded-bar-actions">
+        <button
+          id="toggle-history-btn"
+          type="button"
+          class="btn btn-subtle btn-xs btn-history-toggle"
+          aria-expanded="false"
+          aria-controls="history-panel"
+          title="查看或切换本机解析记录"
+          hidden
+        >
+          <span>历史</span>
+          <span id="history-toggle-count" class="history-toggle-count">0</span>
+        </button>
+        <button id="toggle-import-btn" type="button" class="btn btn-subtle btn-xs">更换简历</button>
+      </div>
+    </section>
+
+    <section id="import-card" class="command-card" aria-label="导入与解析简历">
+      <div id="pdf-dropzone" class="pdf-canvas" tabindex="0" role="button" aria-label="选择或拖放本地 PDF 简历">
+        <div class="pdf-canvas-glow" aria-hidden="true"></div>
+        <div class="pdf-canvas-inner">
+          <div class="pdf-icon-badge" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+              <path d="M5.5 3.5H11.5L15 7V16.5H5.5V3.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M11.5 3.5V7H15" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M7.8 11H12.2M7.8 13.5H10.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="pdf-canvas-copy">
+            <div id="pdf-dropzone-title" class="dropzone-title">拖放或选择本地 PDF 简历</div>
+            <div id="pdf-dropzone-sub" class="dropzone-sub">本机提取 PDF 文字，AI 解析去向取决于所选 Agent 配置 · 上限 20 MiB / 30 页</div>
+          </div>
+          <button id="pick-pdf-btn" type="button" class="btn btn-subtle btn-xs pdf-pick-btn">选择 PDF</button>
+        </div>
+        <input id="pdf-file-input" type="file" accept=".pdf,application/pdf" hidden>
+      </div>
+
+      <div id="parse-progress-box" class="run-card" aria-live="polite" hidden>
+        <div class="run-card-shimmer" aria-hidden="true"></div>
+        <div class="run-card-head">
+          <div class="run-card-status">
+            <span class="run-pulse-dot" aria-hidden="true"></span>
+            <span id="parse-progress-text" class="run-status-text">正在解析…</span>
+          </div>
+          <div class="run-card-right">
+            <span id="parse-elapsed-time" class="run-timer">00:00</span>
+            <button id="stop-parse-btn" type="button" class="btn btn-stop-inline">停止</button>
+          </div>
+        </div>
+        <ol class="pipeline-steps" aria-label="解析阶段">
+          <li id="step-extract" class="pipeline-step">
+            <span class="step-indicator" aria-hidden="true"></span>
+            <span class="step-label">提取文字</span>
+          </li>
+          <li id="step-understand" class="pipeline-step">
+            <span class="step-indicator" aria-hidden="true"></span>
+            <span class="step-label">Agent 理解结构</span>
+          </li>
+          <li id="step-validate" class="pipeline-step">
+            <span class="step-indicator" aria-hidden="true"></span>
+            <span class="step-label">Schema 校验对齐</span>
+          </li>
+        </ol>
+        <div class="run-progress-track" aria-hidden="true">
+          <div id="parse-progress-fill" class="run-progress-fill"></div>
+        </div>
+      </div>
+
+      <div id="agent-picker-wrap" class="composer-bar">
+        <div class="composer-left">
+          <button
+            id="agent-picker-btn"
+            type="button"
+            class="engine-trigger"
+            aria-expanded="false"
+            aria-controls="agent-picker-tray"
+            title="切换本地 Agent 解析引擎"
+          >
+            <span class="engine-dot" aria-hidden="true"></span>
+            <span id="agent-active-name" class="engine-name">检测引擎…</span>
+            <span id="agent-active-proto" class="engine-proto" hidden></span>
+            <span class="engine-caret" aria-hidden="true">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+                <path d="M4.25 6.25L8 10L11.75 6.25" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </button>
+          <button
+            id="detect-agents-btn"
+            type="button"
+            class="btn btn-icon-ghost"
+            aria-label="重新检测本地 Agent"
+            title="重新检测本机 Agent"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2.5V5.5H10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <button id="start-parse-btn" type="button" class="btn btn-primary btn-parse-cta" disabled>
+          <svg class="btn-sparkle-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 1.5L9.55 6.45L14.5 8L9.55 9.55L8 14.5L6.45 9.55L1.5 8L6.45 6.45L8 1.5Z" fill="currentColor"/>
+          </svg>
+          <span>AI 解析简历</span>
+        </button>
+      </div>
+
+      <div id="agent-picker-tray" class="engine-tray" hidden>
+        <p id="agent-status-text" class="engine-tray-hint">正在检测本机已安装的 Agent CLI / ACP…</p>
+        <div id="agent-list" class="agent-list" role="radiogroup" aria-label="选择本地 Agent" hidden></div>
+      </div>
+
+      <p id="agent-empty-hint" class="composer-notice" hidden></p>
+
+      <div id="install-guide-box" class="install-strip" hidden>
+        <div class="install-strip-head">
+          <span class="install-strip-title">未检测到本地 Agent 桥接</span>
+          <button id="copy-install-cmd-btn" type="button" class="btn btn-subtle btn-xs">复制命令</button>
+        </div>
+        <p class="install-strip-desc">在仓库根目录执行一次注册命令即可按需唤醒本地 Agent（零常驻后台）：</p>
+        <code id="install-cmd-text" class="install-cmd-text"></code>
+      </div>
+
+      <div class="manual-drawer">
+        <button
+          id="toggle-manual-json-btn"
+          type="button"
+          class="manual-toggle-btn"
+          aria-expanded="false"
+          aria-controls="manual-json-body"
+        >
+          <span>手动 JSON / 复制提示词</span>
+          <span class="manual-caret" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+              <path d="M4.25 6.25L8 10L11.75 6.25" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+        </button>
+        <div id="manual-json-body" class="manual-json-body" hidden>
+          <p class="manual-hint">选好 PDF 后复制提示词发给任意大模型，再把返回的 JSON 粘进来即可严格校验并填入。</p>
+          <div class="manual-btn-row">
+            <button id="copy-prompt-btn" type="button" class="btn btn-subtle btn-xs" disabled>复制解析提示词</button>
+            <button id="clear-json-btn" type="button" class="btn btn-ghost btn-xs">清空</button>
+          </div>
+          <label class="sr-only" for="manual-json-input">粘贴 boss-resume/v2 JSON</label>
+          <textarea
+            id="manual-json-input"
+            class="textarea"
+            rows="5"
+            placeholder="粘贴大模型返回的 boss-resume/v2 JSON（兼容 v1）…"
+          ></textarea>
+          <button id="load-json-btn" type="button" class="btn btn-secondary btn-xs">校验并载入 JSON</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="history-panel" class="history-card" aria-label="本机解析记录" hidden>
+      <div class="history-card-head">
+        <div class="history-card-title-wrap">
+          <h2 class="history-card-title">解析记录</h2>
+          <span id="history-count-badge" class="history-count-badge">0</span>
+        </div>
+        <div class="history-card-actions">
+          <button id="clear-history-btn" type="button" class="btn btn-ghost btn-xs btn-history-clear">清空全部</button>
+          <button id="close-history-btn" type="button" class="btn btn-icon-ghost btn-history-close" aria-label="收起解析记录" title="收起" hidden>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="history-list" class="history-list" role="list"></div>
+    </section>
+
+    <section id="resume-view" class="resume-view" aria-label="解析后的简历板块" hidden>
+      <div id="resume-notes-box" class="notes-box" hidden></div>
+      <nav id="section-nav-bar" class="section-nav-bar" aria-label="简历板块筛选" hidden>
+        <div id="section-pills" class="section-pills" role="tablist" aria-label="板块跳转"></div>
+      </nav>
+      <div id="resume-sections" class="resume-sections"></div>
+    </section>
+
+    <p class="privacy-note">解析结果仅保存在本机浏览器扩展存储，随时可删除；写入后请在 BOSS 核对并点「完成」。</p>
+  </main>
+
+  <script type="module" src="resume-panel.mjs"></script>
+</body>
+</html>

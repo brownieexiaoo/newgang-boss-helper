@@ -15,10 +15,20 @@ const jsFiles = [
   'chat.js',
   'popup.js',
   'dashboard.js',
+  'resume.js',
 ];
+const esmFiles = [
+  'resume-schema.mjs',
+  'resume-pdf.mjs',
+  'resume-panel.mjs',
+  'native-host/host.mjs',
+  'native-host/install.mjs',
+  'tests/resume-check.mjs',
+];
+const scriptFiles = [...jsFiles, ...esmFiles];
 
 // 1. JS syntax checks
-for (const file of jsFiles) {
+for (const file of scriptFiles) {
   execFileSync(process.execPath, ['--check', path.join(root, file)], { stdio: 'inherit' });
 }
 
@@ -28,26 +38,74 @@ assert.strictEqual(manifest.manifest_version, 3);
 assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 assert.strictEqual(manifest.background?.service_worker, 'background.js');
 assert(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length >= 2);
+assert(manifest.permissions?.includes('sidePanel'), 'Missing sidePanel permission');
+assert(manifest.permissions?.includes('nativeMessaging'), 'Missing nativeMessaging permission');
+assert.deepStrictEqual(manifest.host_permissions, ['https://www.zhipin.com/*']);
+assert(manifest.content_scripts[0].js.includes('resume.js'), 'Missing resume.js in the first content-script group');
+assert(!Object.hasOwn(manifest, 'content_security_policy'), 'Do not override the default MV3 CSP');
 for (const entry of manifest.content_scripts) {
   for (const script of entry.js) {
     assert(fs.existsSync(path.join(root, script)), `Missing content script in manifest: ${script}`);
   }
 }
 
-// 3. DOM ID contract check (popup + dashboard)
-for (const base of ['popup', 'dashboard']) {
+// 3. DOM ID contract check (popup, dashboard and resume side panel)
+for (const script of ['popup.js', 'dashboard.js', 'resume-panel.mjs']) {
+  const base = path.parse(script).name;
   const html = fs.readFileSync(path.join(root, `${base}.html`), 'utf8');
-  const js = fs.readFileSync(path.join(root, `${base}.js`), 'utf8');
-  const ids = [...js.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map(m => m[1]);
-  assert(ids.length > 10, `Expected DOM IDs in ${base}.js`);
+  const js = fs.readFileSync(path.join(root, script), 'utf8');
+  const ids = [...js.matchAll(/\bgetElementById\s*\(\s*(['"`])([^'"`]+)\1\s*\)/g)].map(m => m[2]);
+  assert(ids.length > 10, `Expected DOM IDs in ${script}`);
+  const htmlIds = new Set([...html.matchAll(/\s+id\s*=\s*(['"])([^'"]+)\1/gi)].map(m => m[2]));
   for (const id of ids) {
-    assert(html.includes(`id="${id}"`), `Missing id="${id}" in ${base}.html`);
+    assert(htmlIds.has(id), `Missing id="${id}" in ${base}.html`);
   }
-  assert(!html.includes('<select'), `Unexpected <select> dropdown in ${base}.html`);
+  assert(!html.includes('<select') && !/<select\b/i.test(html), `Unexpected <select> dropdown in ${base}.html`);
 }
 
-// 4. Privacy & secret guard on repository source files
-const scanFiles = [...jsFiles, 'popup.html', 'dashboard.html', 'manifest.json', 'README.md'];
+// 4. Bundled PDF.js assets must be present and private to the extension.
+const pdfjsRoot = 'vendor/pdfjs';
+for (const asset of [
+  'pdf.min.mjs',
+  'pdf.worker.min.mjs',
+  'LICENSE',
+  'VERSION.json',
+  'cmaps/LICENSE',
+  'cmaps/UniGB-UCS2-H.bcmap',
+  'cmaps/Adobe-GB1-UCS2.bcmap',
+  'standard_fonts/LICENSE_FOXIT',
+  'standard_fonts/LICENSE_LIBERATION',
+]) {
+  assert(fs.statSync(path.join(root, pdfjsRoot, asset), { throwIfNoEntry: false })?.isFile(),
+    `Missing bundled PDF.js asset: ${asset}`);
+}
+const pdfjsVersion = JSON.parse(fs.readFileSync(path.join(root, pdfjsRoot, 'VERSION.json'), 'utf8'));
+assert.strictEqual(pdfjsVersion.version, '6.5.438');
+assert.strictEqual(pdfjsVersion.wasmDisabled, true);
+
+if (manifest.web_accessible_resources?.length) {
+  const filePaths = fs.readdirSync(path.join(root, pdfjsRoot), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => path.relative(root, path.join(entry.parentPath ?? entry.path, entry.name)).split(path.sep).join('/'));
+  for (const { resources } of manifest.web_accessible_resources) {
+    for (const resource of resources) {
+      const glob = resource.replace(/^\/+/, '').split('*')
+        .map(part => part.replace(/[|\\{}()[\]^$+?.]/g, '\\$&')).join('.*');
+      const matches = new RegExp(`^${glob}$`);
+      assert(!filePaths.some(file => matches.test(file)), `Web-accessible resource exposes PDF.js: ${resource}`);
+    }
+  }
+}
+
+// 5. Privacy & secret guard on repository source files
+const scanFiles = [
+  ...scriptFiles,
+  'popup.html', 'dashboard.html', 'manifest.json', 'README.md', 'resume-panel.html', 'resume-panel.css',
+];
+const resumeRuntimeFiles = new Set([
+  'resume.js',
+  ...esmFiles.filter(file => !file.startsWith('tests/') && !file.startsWith('native-host/')),
+]);
 const secretPatterns = [
   /ghp_[A-Za-z0-9]{20,}/,
   /gho_[A-Za-z0-9]{20,}/,
@@ -59,9 +117,29 @@ for (const file of scanFiles) {
   for (const pattern of secretPatterns) {
     assert(!pattern.test(content), `Potential secret detected in ${file}`);
   }
+  if (resumeRuntimeFiles.has(file)) {
+    if (file === 'resume-panel.mjs') {
+      // Side panel may persist user-approved local parse history strictly in chrome.storage.local (never sync/web storage).
+      assert.doesNotMatch(content, /\b(?:localStorage|sessionStorage|indexedDB)\b|\bchrome\s*\.\s*storage\s*\.\s*sync\b/,
+        `Resume side panel must only use chrome.storage.local: ${file}`);
+    } else {
+      assert.doesNotMatch(content, /\b(?:localStorage|sessionStorage|indexedDB)\b|\bchrome\s*(?:(?:\?\.|\.)\s*storage\b|(?:\?\.\s*)?\[\s*['"`]storage['"`]\s*\])/,
+        `Resume runtime must not use browser storage: ${file}`);
+    }
+    assert.doesNotMatch(content, /(?:\.\s*innerHTML\b|\[\s*['"`]innerHTML['"`]\s*\])\s*(?:\+|\|\||&&|\?\?)?=(?!=|>)/,
+      `Resume runtime must render untrusted data as text: ${file}`);
+    for (const [, url] of content.matchAll(/['"`]((?:https?:)?\/\/[^'"`\s]+)/gi)) {
+      assert.strictEqual(new URL(url, 'https://www.zhipin.com').origin, 'https://www.zhipin.com',
+        `External URL in resume runtime: ${file}`);
+    }
+  }
+  if (file === 'resume-panel.html') {
+    assert.doesNotMatch(content, /<script\b[^>]*\bsrc\s*=\s*['"]?(?:https?:)?\/\//i,
+      'Resume side panel must load bundled scripts');
+  }
 }
 
-// 5. Core unit tests
+// 6. Core unit tests
 require(path.join(root, 'core.js'));
 const C = globalThis.JobCore;
 assert(C && typeof C === 'object', 'JobCore should be exported');
@@ -132,4 +210,6 @@ assert.strictEqual(parsed.stats.jobs, 1);
 assert.strictEqual(parsed.stats.hidden, 1);
 assert.strictEqual(C.parseBackupPayload('{bad json').ok, false);
 
-console.log(`All checks passed (v${manifest.version}, ${jsFiles.length} scripts verified).`);
+execFileSync(process.execPath, [path.join(root, 'tests', 'resume-check.mjs')], { stdio: 'inherit' });
+
+console.log(`All checks passed (v${manifest.version}, ${scriptFiles.length} scripts verified).`);

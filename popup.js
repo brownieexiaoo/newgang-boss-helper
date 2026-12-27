@@ -54,7 +54,14 @@
   ];
   const TAB_KEYS = ['filter', 'rules', 'chat'];
 
+  const RESUME_ROUTE_URL = 'https://www.zhipin.com/web/geek/resume';
+  const RESUME_ROUTE_RE = /^https:\/\/www\.zhipin\.com\/web\/geek\/resume\/?(?:[?#].*)?$/;
+  const isResumeUrl = (url) => RESUME_ROUTE_RE.test(String(url || ''));
+
   const els = {
+    openResumePanelBtn: document.getElementById('open-resume-panel-btn'),
+    resumeQuickCard: document.getElementById('resume-quick-card'),
+    resumeQuickOpenBtn: document.getElementById('resume-quick-open-btn'),
     openDashboardBtn: document.getElementById('open-dashboard-btn'),
     dashboardCount: document.getElementById('dashboard-count'),
     pagePill: document.getElementById('page-pill'),
@@ -1157,8 +1164,13 @@
   }
 
   function renderHeaderPill() {
+    const onResume = isResumeUrl(state.activeTabUrl);
+    if (els.resumeQuickCard) els.resumeQuickCard.hidden = !onResume;
     els.pagePill.className = 'pill';
-    if (state.pageKind === 'chat') {
+    if (onResume) {
+      els.pagePill.textContent = 'BOSS 简历页';
+      els.pagePill.classList.add('pill-accent');
+    } else if (state.pageKind === 'chat') {
       els.pagePill.textContent = 'BOSS 沟通页';
       els.pagePill.classList.add('pill-accent');
     } else if (state.pageKind === 'search' && state.currentSearchUrl) {
@@ -2106,6 +2118,42 @@
     }
   }
 
+  async function handleOpenResumePanel() {
+    const onResume = isResumeUrl(state.activeTabUrl);
+    if (onResume && Number.isInteger(state.activeTabId)) {
+      if (!chrome.sidePanel?.open) {
+        showToast('当前浏览器不支持侧栏（需 Chrome 114+ 或 Edge 114+）', true);
+        return;
+      }
+      try {
+        // Only ensure enabled without overwriting path so an already-open side panel never reloads.
+        const opts = chrome.sidePanel.setOptions?.({
+          tabId: state.activeTabId,
+          enabled: true,
+        });
+        await Promise.all([opts, chrome.sidePanel.open({ tabId: state.activeTabId })]);
+        window.close();
+        return;
+      } catch {
+        showToast('未能打开简历侧栏，请点击页面上的「新岗 · 简历回填」', true);
+        return;
+      }
+    }
+    try {
+      const existing = await chrome.tabs.query({ url: `${RESUME_ROUTE_URL}*` });
+      if (existing?.[0]) {
+        await chrome.tabs.update(existing[0].id, { active: true });
+        await chrome.windows.update(existing[0].windowId, { focused: true }).catch(() => {});
+        window.close();
+        return;
+      }
+    } catch {
+      // Fallback to creating a new tab below.
+    }
+    await openTab(RESUME_ROUTE_URL);
+    window.close();
+  }
+
   async function handleOpenDashboard() {
     try {
       const res = await chrome.runtime.sendMessage({ type: 'openDashboard' });
@@ -2854,6 +2902,12 @@
   }
 
   function bindEvents() {
+    if (els.openResumePanelBtn) {
+      els.openResumePanelBtn.addEventListener('click', handleOpenResumePanel);
+    }
+    if (els.resumeQuickOpenBtn) {
+      els.resumeQuickOpenBtn.addEventListener('click', handleOpenResumePanel);
+    }
     if (els.openDashboardBtn) {
       els.openDashboardBtn.addEventListener('click', handleOpenDashboard);
     }
