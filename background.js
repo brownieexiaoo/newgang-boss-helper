@@ -147,6 +147,19 @@ async function callNativeVault(message, timeoutMs = 15000) {
         entry[response.index] = typeof response.data === 'string' ? response.data : '';
         return;
       }
+      if (response.chunkedEnvelope === true && Number.isInteger(response.chunkCount)) {
+        const parts = chunkBuffers.get('__envelope__') || [];
+        if (parts.length !== response.chunkCount || parts.some(part => typeof part !== 'string')) {
+          finish({ ok: false, code: 'io_error', message: '本地桥接分片传输不完整，请重试。' });
+          return;
+        }
+        try {
+          finish(JSON.parse(parts.join('')));
+        } catch {
+          finish({ ok: false, code: 'io_error', message: '本地桥接分片解析失败，请重试。' });
+        }
+        return;
+      }
       if (typeof response.chunkedField === 'string' && Number.isInteger(response.chunkCount)) {
         const parts = chunkBuffers.get(response.chunkedField) || [];
         if (parts.length !== response.chunkCount || parts.some(part => typeof part !== 'string')) {
@@ -332,12 +345,24 @@ async function syncVaultNow(reason = 'auto', options) {
   });
 }
 
-function writeVaultDir(vault, storage, { dirPath, forceDailySnapshot }) {
+function writeVaultDir(vault, storage, { dirPath, forceDailySnapshot, expectedVaultId }) {
   return queueVaultSync(async () => {
     const syncStartAt = Date.now();
     const syncStartRevision = vaultChangeRevision;
     const all = await storage.get(null);
-    const res = await writeNativeVault(vault, dirPath, all, { forceDailySnapshot });
+    let resolvedExpectedVaultId = '';
+    if (typeof expectedVaultId === 'string') {
+      resolvedExpectedVaultId = expectedVaultId.trim();
+    } else {
+      const currentMeta = await vault.readVaultMeta(storage);
+      if (currentMeta.dirPath && currentMeta.dirPath === dirPath && currentMeta.vaultId) {
+        resolvedExpectedVaultId = currentMeta.vaultId.trim();
+      }
+    }
+    const res = await writeNativeVault(vault, dirPath, all, {
+      forceDailySnapshot,
+      expectedVaultId: resolvedExpectedVaultId,
+    });
     if (!res.ok) return res;
 
     const meta = await recordVaultWrite(vault, storage, res, syncStartAt, syncStartRevision, dirPath);

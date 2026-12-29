@@ -286,19 +286,19 @@
 
   function buildVaultWritePayload(allStorage, options = {}) {
     const payload = exportFullBackup(allStorage, options);
-    const jobs = [];
-    const markdownFiles = [];
-    for (const job of backupJobs(payload.data)) {
-      jobs.push(job);
-      markdownFiles.push({ filename: Core.jobMarkdownFilename(job), content: Core.renderJobMarkdown(job) });
-    }
+    const jobs = [...backupJobs(payload.data)];
+    const filenameById = Core.allocateJobMarkdownFilenames(jobs);
+    const markdownFiles = jobs.map(job => ({
+      filename: filenameById.get(job.id) || Core.jobMarkdownFilename(job),
+      content: Core.renderJobMarkdown(job),
+    }));
     return {
       payload,
       latestText: JSON.stringify(payload, null, 2),
       dailyFilename: `${formatDateKey(payload.exportedAt)}.json`,
       forceDailySnapshot: Boolean(options.forceDailySnapshot),
       markdownFiles,
-      summaryMd: Core.renderSummaryMarkdown(jobs),
+      summaryMd: Core.renderSummaryMarkdown(jobs, filenameById),
       summaryCsv: Core.renderSummaryCsv(jobs),
       schemaVersion: Core.BACKUP_SCHEMA_VERSION,
       counts: payload.counts,
@@ -432,18 +432,20 @@
       }
       await pruneSnapshots(snapshotsDir, DAILY_FILENAME, MAX_DAILY_SNAPSHOTS);
 
-      const jobs = [];
+      const jobs = [...backupJobs(payload.data)];
+      const allocatedById = Core.allocateJobMarkdownFilenames(jobs);
+      const writtenById = new Map();
       const managed = new Set();
-      for (const job of backupJobs(payload.data)) {
-        const preferredFilename = Core.jobMarkdownFilename(job);
+      for (const job of jobs) {
+        const preferredFilename = allocatedById.get(job.id) || Core.jobMarkdownFilename(job);
         const filename = await resolveWritableFilename(dirHandle, preferredFilename, isManagedJobMarkdown, previousManaged);
         await writeTextFile(dirHandle, filename, Core.renderJobMarkdown(job));
         managed.add(filename);
-        jobs.push(job);
+        writtenById.set(job.id, filename);
       }
       const summaryMdName = await resolveWritableFilename(dirHandle, SUMMARY_MD_FILENAME, isManagedSummaryMarkdown);
       const summaryCsvName = await resolveWritableFilename(dirHandle, SUMMARY_CSV_FILENAME, isManagedSummaryCsv);
-      await writeTextFile(dirHandle, summaryMdName, Core.renderSummaryMarkdown(jobs));
+      await writeTextFile(dirHandle, summaryMdName, Core.renderSummaryMarkdown(jobs, writtenById));
       await writeTextFile(dirHandle, summaryCsvName, Core.renderSummaryCsv(jobs));
 
       const removedFiles = await removeStaleMarkdown(dirHandle, previous?.managedMarkdownFiles, managed);
