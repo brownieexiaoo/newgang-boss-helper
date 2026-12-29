@@ -283,6 +283,50 @@
     return typeof value === 'string' ? value.trim() : '';
   }
 
+  const TASK_TO_AI_KEY = Object.freeze({ match: 'match', greeting: 'greetings', interview: 'interview' });
+  const MAX_JOB_AI_BYTES = 12 * 1024;
+  const COPILOT_SETTINGS_KEY = 'copilotSettings';
+  const DEFAULT_COPILOT_SETTINGS = Object.freeze({ defaultResumeId: '', preferredAgent: '' });
+  const COPILOT_AGENTS = ['', 'agy', 'claude', 'codex', 'opencode-cli', 'opencode-acp', 'opencode', 'gemini'];
+  const AI_KEYS = Object.values(TASK_TO_AI_KEY);
+
+  function normalizeCopilotSettings(value) {
+    const preferredAgent = trimmedString(value?.preferredAgent);
+    return {
+      defaultResumeId: trimmedString(value?.defaultResumeId),
+      preferredAgent: COPILOT_AGENTS.includes(preferredAgent) ? preferredAgent : '',
+    };
+  }
+
+  function computeJdFingerprint(job) {
+    const fields = [job?.title, job?.company, job?.salary, job?.area, job?.jdText].map(normalizeCompanyName);
+    if (!fields.some(Boolean)) return '';
+    const text = fields.join('\n');
+    let hash = 0x811c9dc5;
+    for (const char of text) {
+      let point = char.codePointAt(0);
+      // UTF-8 replaces any unpaired UTF-16 surrogate with U+FFFD.
+      if (point >= 0xd800 && point <= 0xdfff) point = 0xfffd;
+      if (point < 0x80) {
+        hash = Math.imul(hash ^ point, 0x01000193);
+        continue;
+      }
+      if (point < 0x800) {
+        hash = Math.imul(hash ^ (0xc0 | (point >> 6)), 0x01000193);
+      } else {
+        if (point < 0x10000) {
+          hash = Math.imul(hash ^ (0xe0 | (point >> 12)), 0x01000193);
+        } else {
+          hash = Math.imul(hash ^ (0xf0 | (point >> 18)), 0x01000193);
+          hash = Math.imul(hash ^ (0x80 | ((point >> 12) & 0x3f)), 0x01000193);
+        }
+        hash = Math.imul(hash ^ (0x80 | ((point >> 6) & 0x3f)), 0x01000193);
+      }
+      hash = Math.imul(hash ^ (0x80 | (point & 0x3f)), 0x01000193);
+    }
+    return `fnv1a-${(hash >>> 0).toString(16).padStart(8, '0')}-${text.length}`;
+  }
+
   function normalizeSalaryBound(value) {
     if (typeof value !== 'string' && typeof value !== 'number') return null;
     const amount = Number(value);
@@ -507,6 +551,215 @@
     return Number.isFinite(raw?.createdAt) ? raw.createdAt : (fallbackAt ?? Date.now());
   }
 
+  function aiText(value, limit) {
+    const text = trimmedString(value);
+    if (text.length <= limit) return text;
+    let end = 0;
+    for (const char of text) {
+      if (--limit === 0) {
+        return end + char.length === text.length ? text : `${text.slice(0, end).trimEnd()}…`;
+      }
+      end += char.length;
+    }
+    return text;
+  }
+
+  function aiList(value, limit, normalize) {
+    const list = [];
+    if (!Array.isArray(value)) return list;
+    for (const item of value) {
+      const normalized = normalize(item);
+      if (!normalized) continue;
+      list.push(normalized);
+      if (list.length === limit) break;
+    }
+    return list;
+  }
+
+  function normalizeAiMetadata(raw) {
+    const resumeJd = raw.mode === 'resume_jd';
+    return {
+      resumeId: resumeJd ? trimmedString(raw.resumeId) : '',
+      resumeFileName: resumeJd ? trimmedString(raw.resumeFileName) : '',
+      resumeUpdatedAt: resumeJd && Number.isFinite(raw.resumeUpdatedAt) && raw.resumeUpdatedAt > 0 ? raw.resumeUpdatedAt : 0,
+      jdFingerprint: trimmedString(raw.jdFingerprint),
+      generatedAt: Number.isFinite(raw.generatedAt) && raw.generatedAt > 0 ? raw.generatedAt : 0,
+      agentLabel: trimmedString(raw.agentLabel),
+    };
+  }
+
+  function normalizeAiMatch(raw) {
+    if (!isPlainObject(raw) || !['resume_jd', 'jd_only'].includes(raw.mode)) return null;
+    const jdOnly = raw.mode === 'jd_only';
+    const verdict = jdOnly ? 'jd_only' : raw.verdict;
+    if (!jdOnly && !['strong', 'stretch', 'caution'].includes(verdict)) return null;
+    const summary = aiText(raw.summary, 160);
+    if (!summary) return null;
+    return {
+      mode: raw.mode,
+      verdict,
+      summary,
+      coreRequirements: aiList(raw.coreRequirements, 5, item => aiText(item, 80)),
+      highlights: jdOnly ? [] : aiList(raw.highlights, 4, item => {
+        const requirement = aiText(item?.requirement, 60);
+        return requirement ? { requirement, evidence: aiText(item.evidence, 100) } : null;
+      }),
+      gaps: jdOnly ? [] : aiList(raw.gaps, 3, item => {
+        const gap = aiText(item?.gap, 60);
+        return gap ? { gap, mitigation: aiText(item.mitigation, 100) } : null;
+      }),
+      risks: aiList(raw.risks, 4, item => aiText(item, 80)),
+      ...normalizeAiMetadata(raw),
+    };
+  }
+
+  function normalizeAiGreetings(raw) {
+    if (!isPlainObject(raw) || raw.mode !== 'resume_jd') return null;
+    const drafts = aiList(raw.drafts, 3, item => {
+      if (!['project_fit', 'concise', 'pain_point'].includes(item?.style)) return null;
+      const text = aiText(item.text, 220);
+      return text ? { style: item.style, label: aiText(item.label, 16), text } : null;
+    });
+    if (!drafts.length) return null;
+    return {
+      mode: raw.mode,
+      drafts,
+      hasFullJd: raw.hasFullJd === true,
+      ...normalizeAiMetadata(raw),
+    };
+  }
+
+  function normalizeAiInterview(raw) {
+    if (!isPlainObject(raw) || !['resume_jd', 'jd_only'].includes(raw.mode)) return null;
+    const jdOnly = raw.mode === 'jd_only';
+    const focusAreas = aiList(raw.focusAreas, 4, item => aiText(item, 60));
+    const deepDiveQuestions = aiList(raw.deepDiveQuestions, 5, item => {
+      const question = aiText(item?.question, 90);
+      return question ? {
+        question,
+        resumeAnchor: jdOnly ? '' : aiText(item.resumeAnchor, 60),
+        angle: aiText(item.angle, 120),
+      } : null;
+    });
+    const weaknessDefenses = jdOnly ? [] : aiList(raw.weaknessDefenses, 3, item => {
+      const point = aiText(item?.point, 60);
+      return point ? { point, defense: aiText(item.defense, 120) } : null;
+    });
+    const reverseQuestions = aiList(raw.reverseQuestions, 4, item => aiText(item, 80));
+    if (!focusAreas.length && !deepDiveQuestions.length && !weaknessDefenses.length && !reverseQuestions.length) return null;
+    return {
+      mode: raw.mode,
+      focusAreas,
+      deepDiveQuestions,
+      weaknessDefenses,
+      reverseQuestions,
+      ...normalizeAiMetadata(raw),
+    };
+  }
+
+  function normalizeJobAi(rawAi) {
+    if (!isPlainObject(rawAi)) return null;
+    return enforceJobAiByteBudget({
+      match: normalizeAiMatch(rawAi.match),
+      greetings: normalizeAiGreetings(rawAi.greetings),
+      interview: normalizeAiInterview(rawAi.interview),
+    });
+  }
+
+  function utf8CodePointBytes(point) {
+    return point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+  }
+
+  function aiJsonBytes(json) {
+    let bytes = 0;
+    for (const char of json) bytes += utf8CodePointBytes(char.codePointAt(0));
+    return bytes;
+  }
+
+  function aiJsonTextCharBytes(char) {
+    const point = char.codePointAt(0);
+    if (point < 0x20) return '\b\t\n\f\r'.includes(char) ? 2 : 6;
+    if (char === '"' || char === '\\') return 2;
+    if (point >= 0xd800 && point <= 0xdfff) return 6;
+    return utf8CodePointBytes(point);
+  }
+
+  function trimAiTextFields(fields, excess) {
+    fields.sort((a, b) => b.bytes - a.bytes);
+    let available = fields.reduce((sum, { bytes }) => sum + bytes - 3, 0);
+    for (const { record, key, bytes } of fields) {
+      if (excess <= 0) break;
+      const removable = bytes - 3;
+      const target = removable - Math.min(removable, Math.ceil(excess * removable / available));
+      available -= removable;
+      const text = record[key];
+      let end = 0;
+      let kept = 0;
+      for (const char of text) {
+        const width = aiJsonTextCharBytes(char);
+        if (kept + width > target) break;
+        kept += width;
+        end += char.length;
+      }
+      record[key] = `${text.slice(0, end)}…`;
+      excess -= bytes - kept - 3;
+    }
+    return excess;
+  }
+
+  const AI_SOFT_LIMITS = { match: 4 * 1024, greetings: 3 * 1024, interview: 5 * 1024 };
+  const AI_OPTIONAL_TAILS = {
+    match: [['risks', 0], ['gaps', 1, 'highlights'], ['highlights', 1, 'gaps']],
+    interview: [['weaknessDefenses', 0], ['reverseQuestions', 1], ['deepDiveQuestions', 1]],
+  };
+  const AI_ENUM_FIELDS = new Set(['mode', 'style', 'verdict']);
+  const AI_IDENTITY_FIELDS = new Set(['resumeId', 'jdFingerprint']);
+
+  function collectAiTextFields(record, content, identity) {
+    for (const [key, value] of Object.entries(record)) {
+      if (value && typeof value === 'object') {
+        collectAiTextFields(value, content, identity);
+      } else if (typeof value === 'string' && !AI_ENUM_FIELDS.has(key)) {
+        const bytes = aiJsonBytes(JSON.stringify(value)) - 2;
+        if (bytes > 3) (AI_IDENTITY_FIELDS.has(key) ? identity : content).push({ record, key, bytes });
+      }
+    }
+  }
+
+  function enforceJobAiByteBudget(ai) {
+    if (!ai || !AI_KEYS.some(key => ai[key])) return null;
+    const serialized = JSON.stringify(ai);
+    let excess = aiJsonBytes(serialized) - MAX_JOB_AI_BYTES;
+    if (excess <= 0) return ai;
+
+    // Copy only oversized results; the caller may still hold the original slots.
+    const bounded = JSON.parse(serialized);
+    for (const key of AI_KEYS) {
+      const slot = bounded[key];
+      if (!slot || !AI_OPTIONAL_TAILS[key]) continue;
+      let slotBytes = aiJsonBytes(JSON.stringify(slot));
+      for (const [field, minimum, alternate] of AI_OPTIONAL_TAILS[key]) {
+        const items = slot[field];
+        const keep = alternate && slot[alternate]?.length ? 0 : minimum;
+        while (items?.length > keep && excess > 0 && slotBytes > AI_SOFT_LIMITS[key]) {
+          const removed = aiJsonBytes(JSON.stringify(items.pop())) + Number(items.length > 0);
+          slotBytes -= removed;
+          excess -= removed;
+        }
+      }
+    }
+    if (excess > 0) {
+      const content = [];
+      const identity = [];
+      for (const key of AI_KEYS) {
+        if (bounded[key]) collectAiTextFields(bounded[key], content, identity);
+      }
+      excess = trimAiTextFields(content, excess);
+      if (excess > 0) trimAiTextFields(identity, excess);
+    }
+    return bounded;
+  }
+
   function normalizeJobRecord(raw, fallbackId = '', fallbackAt) {
     const id = trimmedString(raw?.id) || trimmedString(fallbackId);
     if (!id) return null;
@@ -533,6 +786,7 @@
     }
 
     const detailUrl = id.startsWith('manual-') || id.startsWith('demo-') ? '' : `${origin}/job_detail/${id}.html`;
+    const ai = normalizeJobAi(raw?.ai);
     return {
       id,
       title: trimmedString(raw?.title),
@@ -550,6 +804,7 @@
       memo: trimmedString(raw?.memo),
       createdAt,
       updatedAt,
+      ...(ai && { ai }),
     };
   }
 
@@ -591,6 +846,38 @@
 
   function markdownInline(value) {
     return value.replace(/\s+/g, ' ').replace(/[\\`*_{}\[\]<>|~]/g, '\\$&');
+  }
+
+  function appendAiMarkdownList(lines, label, entries, render = markdownInline) {
+    if (entries.length) lines.push(`### ${label}`, '', ...entries.map(entry => `- ${render(entry)}`), '');
+  }
+
+  function aiMarkdownPair(first, second) {
+    return second ? `${markdownInline(first)} — ${markdownInline(second)}` : markdownInline(first);
+  }
+
+  function renderJobAiMarkdown(ai) {
+    const lines = [];
+    if (ai?.match) {
+      const match = ai.match;
+      const label = { strong: '强匹配', stretch: '可冲刺', caution: '谨慎投递', jd_only: '仅 JD 拆解' }[match.verdict];
+      lines.push('## AI 匹配诊断', '', `- 结论：${label}`, `- 摘要：${markdownInline(match.summary)}`, '');
+      appendAiMarkdownList(lines, '核心要求', match.coreRequirements);
+      appendAiMarkdownList(lines, '核心匹配证据', match.highlights, item => aiMarkdownPair(item.requirement, item.evidence));
+      appendAiMarkdownList(lines, '关键缺口与应对', match.gaps, item => aiMarkdownPair(item.gap, item.mitigation));
+      appendAiMarkdownList(lines, '风险与关注点', match.risks);
+    }
+    if (ai?.interview) {
+      const interview = ai.interview;
+      lines.push('## AI 面试准备提纲', '');
+      if (interview.mode === 'jd_only') lines.push('（仅基于 JD，未结合简历）', '');
+      appendAiMarkdownList(lines, '岗位核心考察维度', interview.focusAreas);
+      appendAiMarkdownList(lines, '深挖题与答题抓手', interview.deepDiveQuestions, item =>
+        [item.question, item.resumeAnchor, item.angle].filter(Boolean).map(markdownInline).join(' — '));
+      appendAiMarkdownList(lines, '短板追问与防守口径', interview.weaknessDefenses, item => aiMarkdownPair(item.point, item.defense));
+      appendAiMarkdownList(lines, '建议反问清单', interview.reverseQuestions);
+    }
+    return lines;
   }
 
   function renderJobMarkdown(record) {
@@ -637,6 +924,7 @@
       '',
       job.memo || '（暂无笔记）',
       '',
+      ...renderJobAiMarkdown(job.ai),
       '## JD 划词批注',
       '',
       annotations.length ? annotations.join('\n') : '（暂无批注）',
@@ -742,7 +1030,7 @@
   const BACKUP_SCHEMA_VERSION = 3;
   const BACKUP_SETTINGS = new Set([
     'hideSeen', 'showManualHidden', 'exclude', 'includeAreas', 'excludeAreas',
-    'presets', 'tabFilters', 'highlightRules', 'blockedCompanies', 'greetingTemplates',
+    'presets', 'tabFilters', 'highlightRules', 'blockedCompanies', 'greetingTemplates', COPILOT_SETTINGS_KEY,
   ]);
   const BACKUP_RECORD_KEY = /^(job|seen|hidden):/;
 
@@ -930,6 +1218,14 @@
       if (key === RESUME_HISTORY_KEY) {
         if (options.includeResumeHistory === false) continue;
         data[key] = normalizeResumeHistoryList(value);
+      } else if (key === COPILOT_SETTINGS_KEY) {
+        const setting = normalizeBackupSetting(key, value);
+        if (setting !== undefined) data[key] = setting;
+      } else if (key.startsWith('job:') && isPlainObject(value) && Object.hasOwn(value, 'ai')) {
+        const { ai: rawAi, ...job } = value;
+        const ai = normalizeJobAi(rawAi);
+        if (ai) job.ai = ai;
+        data[key] = job;
       } else {
         data[key] = value;
       }
@@ -975,6 +1271,8 @@
         return Array.isArray(value) ? value.map(normalizeCompanyName).filter(Boolean) : undefined;
       case 'greetingTemplates':
         return Array.isArray(value) ? normalizeGreetingTemplates(value.filter(isPlainObject)) : undefined;
+      case COPILOT_SETTINGS_KEY:
+        return isPlainObject(value) ? normalizeCopilotSettings(value) : undefined;
       case 'highlightRules':
         return isPlainObject(value) ? normalizeHighlightRules(value) : undefined;
       case 'tabFilters': {
@@ -1079,7 +1377,7 @@
   const DEMO_JOB_FIELDS = ['title', 'company', 'salary', 'area', 'stage', 'nextStep', 'memo', 'jdText'];
 
   function isUntouchedDemoJob(job) {
-    if (!job?.id.startsWith('demo-')) return false;
+    if (!job?.id.startsWith('demo-') || job.ai) return false;
     const template = DEMO_JOB_RECORDS.find(record => record.id === job.id);
     return Boolean(template && DEMO_JOB_FIELDS.every(key => job[key] === template[key]) &&
       job.annotations.length === template.annotations.length &&
@@ -1110,6 +1408,9 @@
           break;
         case 'greetingTemplates':
           if (!sameBackupValue(setting, DEFAULT_GREETING_TEMPLATES)) return true;
+          break;
+        case COPILOT_SETTINGS_KEY:
+          if (!sameBackupValue(setting, DEFAULT_COPILOT_SETTINGS)) return true;
           break;
         case 'highlightRules':
           if (!sameBackupValue(setting, DEFAULT_HIGHLIGHT_RULES)) return true;
@@ -1148,11 +1449,15 @@
       if (key.startsWith('job:')) {
         if (!existed) jobs.added++;
         else if (sameBackupValue(local[key], record)) jobs.unchanged++;
-        else if (local[key].updatedAt > record.updatedAt) jobs.localNewer++;
+        else if (hasIncomingAiChanges(local[key].ai, record.ai)) jobs.updated++;
+        else if (local[key].updatedAt > record.updatedAt || onlyJobAiDiffers(local[key], record)) jobs.localNewer++;
         else jobs.updated++;
       } else if (key.startsWith('seen:') && !existed) seenAdded++;
       else if (key.startsWith('hidden:') && !existed) hiddenAdded++;
-      else if (BACKUP_SETTINGS.has(key) && !sameBackupValue(local[key], record)) settingsChanged++;
+      else if (BACKUP_SETTINGS.has(key)) {
+        const previous = key === COPILOT_SETTINGS_KEY ? local[key] ?? DEFAULT_COPILOT_SETTINGS : local[key];
+        if (!sameBackupValue(previous, record)) settingsChanged++;
+      }
     }
     for (const key of Object.keys(local)) {
       if (key.startsWith('job:') && !Object.hasOwn(incoming, key)) jobs.removedOnReplace++;
@@ -1178,8 +1483,27 @@
     return [...items.values()];
   }
 
+  function prefersIncomingAi(local, incoming) {
+    return Boolean(incoming && (!local || incoming.generatedAt >= local.generatedAt));
+  }
+
+  function hasIncomingAiChanges(local, incoming) {
+    return Boolean(incoming && AI_KEYS.some(key =>
+      prefersIncomingAi(local?.[key], incoming[key]) && !sameBackupValue(local?.[key], incoming[key])));
+  }
+
+  function onlyJobAiDiffers(local, incoming) {
+    return Boolean((local.ai || incoming.ai) &&
+      Object.keys(local).every(key => key === 'ai' || sameBackupValue(local[key], incoming[key])));
+  }
+
   function mergeBackupJobs(local, incoming) {
     const preferIncoming = incoming.updatedAt >= local.updatedAt;
+    const ai = local.ai && incoming.ai
+      ? enforceJobAiByteBudget(Object.fromEntries(AI_KEYS.map(key => [
+        key, prefersIncomingAi(local.ai[key], incoming.ai[key]) ? incoming.ai[key] : local.ai[key],
+      ])))
+      : local.ai ?? incoming.ai;
     return {
       ...(preferIncoming ? incoming : local),
       createdAt: Math.min(local.createdAt, incoming.createdAt),
@@ -1188,6 +1512,7 @@
         (a, b) => (b.createdAt > a.createdAt || (b.createdAt === a.createdAt && preferIncoming)) ? b : a),
       stageHistory: unionBy(local.stageHistory, incoming.stageHistory, item => `${item.stage}:${item.at}`)
         .sort((a, b) => a.at - b.at),
+      ...(ai && { ai }),
     };
   }
 
@@ -1315,12 +1640,20 @@
         case 'tabFilters':
           data[key] = mergeTabFilters(a, b, preferIncoming);
           break;
+        case COPILOT_SETTINGS_KEY:
+          data[key] = (preferIncoming ? b ?? a : a ?? b);
+          break;
         default:
           if (a === undefined || b === undefined) data[key] = b ?? a;
           else if (key.startsWith('job:')) data[key] = mergeBackupJobs(a, b);
           else if (BACKUP_RECORD_KEY.test(key)) data[key] = mergeBackupCardState(a, b);
           else data[key] = b;
       }
+    }
+    const copilotSettings = data[COPILOT_SETTINGS_KEY];
+    if (copilotSettings?.defaultResumeId &&
+        !data[RESUME_HISTORY_KEY]?.some(record => record.id === copilotSettings.defaultResumeId)) {
+      copilotSettings.defaultResumeId = '';
     }
     return { data, stats: backupCounts(data) };
   }
@@ -1345,6 +1678,8 @@
     jobMarkdownFilename, allocateJobMarkdownFilenames, formatDateTime, renderJobMarkdown, renderSummaryMarkdown, renderSummaryCsv,
     DEMO_JOB_RECORDS, RESUME_HISTORY_KEY, VAULT_META_KEY, BACKUP_SCHEMA_VERSION, isVaultReady, isBackupKey,
     normalizeResumeHistoryRecord, normalizeResumeHistoryList, exportBackupPayload, parseBackupPayload,
+    TASK_TO_AI_KEY, MAX_JOB_AI_BYTES, COPILOT_SETTINGS_KEY, DEFAULT_COPILOT_SETTINGS,
+    computeJdFingerprint, normalizeCopilotSettings, normalizeJobAi, enforceJobAiByteBudget,
     hasUserData, diffBackupState, mergeBackupPayloads, computeReplaceChanges,
   };
 })();

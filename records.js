@@ -5,7 +5,7 @@
 
   const {
     jobId, normalizeCompanyName, JOB_STAGES, jobStageLabel, normalizeAnnotation,
-    normalizeJobRecord, transitionJobStage, jobMarkdownFilename, renderJobMarkdown,
+    normalizeJobRecord, computeJdFingerprint, jobMarkdownFilename, renderJobMarkdown, RESUME_HISTORY_KEY,
   } = globalThis.JobCore;
   const storage = chrome.storage.local;
   const VAULT_META_KEY = globalThis.JobCore?.VAULT_META_KEY || 'newgang:vaultMeta';
@@ -40,6 +40,12 @@
     hrActive: ['.boss-active-time', '.boss-online-tag', '[class*="active-time"]'],
   };
   const colors = [['amber', '琥珀色'], ['green', '绿色'], ['red', '红色']];
+  const aiVerdicts = {
+    strong: ['强匹配', 'is-ai-strong'],
+    stretch: ['可冲刺', 'is-ai-stretch'],
+    caution: ['谨慎', 'is-ai-caution'],
+    jd_only: ['仅JD拆解', 'is-ai-jdonly'],
+  };
 
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
@@ -68,6 +74,18 @@
       min-height: 28px; padding: 3px 8px; cursor: pointer; }
     .boss-job-helper-record-row > button { display: inline-flex; align-items: center; gap: 4px; }
     .boss-job-helper-record-row > button svg { flex: none; opacity: 0.72; }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai {
+      border-radius: 999px; font-size: 12px; white-space: nowrap;
+      color: var(--record-ai-ink, var(--record-muted));
+      background: color-mix(in srgb, var(--record-ai-ink, var(--record-white)) 7%, var(--record-white));
+    }
+    .boss-job-helper-record-ai.is-ai-strong { --record-ai-ink: #2E6547; }
+    .boss-job-helper-record-ai.is-ai-stretch { --record-ai-ink: #805706; }
+    .boss-job-helper-record-ai.is-ai-caution { --record-ai-ink: #9C361C; }
+    .boss-job-helper-record-ai.is-ai-jdonly { --record-ai-ink: #475B71; }
+    .boss-job-helper-record-ai.is-ai-stale::after {
+      content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: #A36A08;
+    }
     .boss-job-helper-stage-pills {
       display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin;
       padding: 4px; margin: -4px;
@@ -130,6 +148,7 @@
   `);
 
   const records = new Map();
+  const resumeUpdatedAtById = new Map();
   const companyIndex = new Map();
   const badges = new Map();
   const pending = new Set();
@@ -248,13 +267,13 @@
     return { id, box, primary: jdBlocks[0], blocks: jdBlocks, standalone };
   }
 
-  function snapshot({ id, box, primary, standalone }) {
+  function readJdText(primary) {
+    return (primary?.innerText || primary?.textContent || '').trim();
+  }
+
+  function snapshot({ id, box, primary, standalone }, jdText = readJdText(primary)) {
     const root = standalone ? document : box;
-    const result = {
-      id,
-      url: `https://www.zhipin.com/job_detail/${id}.html`,
-      jdText: (primary?.innerText || primary?.textContent || '').trim(),
-    };
+    const result = { url: `https://www.zhipin.com/job_detail/${id}.html`, jdText };
     for (const [key, selectors] of Object.entries(detailFields)) result[key] = firstText(root, selectors);
     if (!standalone && Object.keys(cardFields).some(key => !result[key])) {
       for (const card of document.querySelectorAll(cardSelector)) {
@@ -278,6 +297,16 @@
     indexDirty = true;
   }
 
+  function indexResumeMetadata(history) {
+    resumeUpdatedAtById.clear();
+    if (!Array.isArray(history)) return;
+    for (const resume of history) {
+      if (typeof resume?.id !== 'string' || !resume.id) continue;
+      const { id, updatedAt, parsedAt } = resume;
+      resumeUpdatedAtById.set(id, Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : parsedAt);
+    }
+  }
+
   function updateVaultReady(meta) {
     const ready = isVaultReady(meta);
     if (ready === vaultReady) return;
@@ -293,11 +322,16 @@
     }
     if (!session) return;
     let changed = false;
+    if (changes[RESUME_HISTORY_KEY]) {
+      session.changedWhileLoading?.add(RESUME_HISTORY_KEY);
+      indexResumeMetadata(changes[RESUME_HISTORY_KEY].newValue);
+      changed = true;
+    }
     for (const [key, { newValue }] of Object.entries(changes)) {
       if (!key.startsWith(jobPrefix)) continue;
       const id = key.slice(jobPrefix.length);
       if (!idPattern.test(id)) continue;
-      session.changedWhileLoading?.add(id);
+      session.changedWhileLoading?.add(key);
       applyStorageChange(id, newValue);
       changed = true;
     }
@@ -308,10 +342,11 @@
     try {
       const values = await storage.get(null);
       if (session !== active) return;
+      if (!active.changedWhileLoading.has(RESUME_HISTORY_KEY)) indexResumeMetadata(values[RESUME_HISTORY_KEY]);
       for (const [key, value] of Object.entries(values)) {
-        if (!key.startsWith(jobPrefix)) continue;
+        if (!key.startsWith(jobPrefix) || active.changedWhileLoading.has(key)) continue;
         const id = key.slice(jobPrefix.length);
-        if (idPattern.test(id) && !active.changedWhileLoading.has(id)) applyStorageChange(id, value);
+        if (idPattern.test(id)) applyStorageChange(id, value);
       }
       active.ready = true;
     } catch {
@@ -326,28 +361,38 @@
     if (status.textContent !== text) status.textContent = text;
   }
 
-  async function changeRecord(id, status, edit, successText) {
+  function currentDetail(id, status) {
+    const context = detectDetailContext();
+    if (context?.id === id) return context;
+    setStatus(status, '岗位已切换，请在当前岗位重试。');
+    return null;
+  }
+
+  function canCreateRecord(view) {
+    // A still-rendered saved record must not turn an edit into a create after concurrent deletion.
+    return !view.record && !records.has(view.id);
+  }
+
+  async function changeRecord(id, status, operation, successText, context) {
     const active = session;
     if (!vaultReady || !active?.ready || pending.has(id)) return null;
-    const context = detectDetailContext();
-    if (context?.id !== id) {
-      setStatus(status, '岗位已切换，请在当前岗位重试。');
-      return null;
-    }
-    const key = jobPrefix + id;
-    const details = snapshot(context);
+    context ??= currentDetail(id, status);
+    if (!context) return null;
+    const { type = 'job:mutate', patch, createIfMissing = false, transitionStage, addAnnotation, removeAnnotationId, jdText } = operation;
+    const message = type === 'job:delete' ? { type, jobId: id } : {
+      type, jobId: id, patch: removeAnnotationId ? {} : Object.assign(snapshot(context, jdText), patch),
+      createIfMissing, preserveExistingNonEmpty: true, transitionStage, addAnnotation, removeAnnotationId,
+    };
     pending.add(id);
     schedule();
     try {
-      const values = await storage.get(key);
+      const result = await chrome.runtime.sendMessage(message);
       if (session !== active) return null;
-      const record = edit(readRecord(id, values[key]), details, Date.now());
-      if (record) await storage.set({ [key]: record });
-      else await storage.remove(key);
+      if (!result?.ok) throw new Error();
       setStatus(status, successText);
-      return { record };
+      return result;
     } catch {
-      setStatus(status, '档案未更新，请重试。');
+      if (session === active) setStatus(status, '档案未更新，请重试。');
       return null;
     } finally {
       pending.delete(id);
@@ -355,21 +400,50 @@
     }
   }
 
-  function updatedRecord(previous, details, now, changes) {
-    // Empty fields in a partially loaded pane must not erase an earlier snapshot.
-    for (const key in details) if (!details[key] && previous?.[key]) details[key] = previous[key];
-    return normalizeJobRecord({ ...previous, ...details, ...changes, createdAt: previous?.createdAt ?? now, updatedAt: now });
-  }
-
-  async function openDashboard(id, status) {
+  async function openDashboard(id, status, panel) {
     if (!vaultReady) return;
     try {
-      const result = await chrome.runtime.sendMessage({ type: 'openDashboard', jobId: id });
+      const result = await chrome.runtime.sendMessage({ type: 'openDashboard', jobId: id, ...(panel && { panel }) });
       if (result?.ok === false) throw new Error();
     } catch {
       if (status) setStatus(status, '未能打开看板，请重试。');
       else console.warn('新岗：未能打开看板。');
     }
+  }
+
+  function overlayNonEmptySnapshot(record, live) {
+    const merged = { ...(record || {}) };
+    for (const key of ['title', 'company', 'salary', 'area', 'hrName', 'hrActive', 'url', 'jdText']) {
+      if (typeof live?.[key] === 'string' && live[key].trim()) {
+        merged[key] = live[key];
+      }
+    }
+    return merged;
+  }
+
+  function snapshotHasChanges(record, live) {
+    if (!record) return true;
+    for (const key of ['title', 'company', 'salary', 'area', 'hrName', 'hrActive', 'url', 'jdText']) {
+      const next = typeof live?.[key] === 'string' ? live[key].trim() : '';
+      if (next && next !== String(record[key] || '').trim()) return true;
+    }
+    return false;
+  }
+
+  async function openAiDiagnosis(view) {
+    const { id, status } = view;
+    const active = session;
+    if (!vaultReady || !active?.ready || pending.has(id)) return;
+    const context = currentDetail(id, status);
+    if (!context) return;
+    const record = records.get(id);
+    const jdText = readJdText(context.primary);
+    const live = snapshot(context, jdText);
+    if (!record || snapshotHasChanges(record, live)) {
+      const result = await changeRecord(id, status, { createIfMissing: canCreateRecord(view), jdText }, '', context);
+      if (!result || session !== active || !currentDetail(id, status)) return;
+    }
+    await openDashboard(id, status, 'ai-match');
   }
 
   function downloadMarkdown(record) {
@@ -395,9 +469,7 @@
       pill.setAttribute('role', 'radio');
       pill.addEventListener('click', () => {
         if (pill.getAttribute('aria-checked') === 'true') return;
-        changeRecord(id, status, (previous, details, now) => previous
-          ? transitionJobStage(updatedRecord(previous, details, now), key, now)
-          : updatedRecord(null, details, now, { stage: key }), '阶段已保存。');
+        changeRecord(id, status, { createIfMissing: canCreateRecord(view), transitionStage: key }, '阶段已保存。');
       });
       return pill;
     });
@@ -422,7 +494,8 @@
     toggle.append(actionIcon('M4 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1ZM6 6h4M6 9h4'), toggleLabel);
     const dashboard = button('看板');
     dashboard.prepend(actionIcon('M3 3h10v10H3zM6.5 3v10M9.5 3v10'));
-    row.append(brand, stagePills, pills, toggle, dashboard);
+    const aiMatch = button('AI 诊断', 'boss-job-helper-record-ai');
+    row.append(brand, stagePills, pills, toggle, dashboard, aiMatch);
 
     const drawer = element('div', 'boss-job-helper-record-drawer');
     drawer.id = 'boss-job-helper-record-drawer';
@@ -448,7 +521,7 @@
     bar.append(row, drawer, status);
 
     const view = {
-      id, bar, stagePills, stageButtons, count, hasMemo, save, exportButton, remove, annotationList, status, record: null,
+      id, bar, stagePills, stageButtons, count, hasMemo, aiMatch, save, exportButton, remove, annotationList, status, record: null,
       drafts: { nextStep: { control: nextStep, baseline: '' }, memo: { control: memo, baseline: '' } },
     };
     toggle.addEventListener('click', () => {
@@ -457,13 +530,13 @@
       toggleLabel.textContent = drawer.hidden ? '笔记与批注 ▾' : '笔记与批注 ▴';
     });
     dashboard.addEventListener('click', () => openDashboard(id, status));
+    aiMatch.addEventListener('click', () => openAiDiagnosis(view));
     save.addEventListener('click', async () => {
       const changes = {};
       for (const [key, { control, baseline }] of Object.entries(view.drafts)) {
         if (control.value !== baseline) changes[key] = control.value;
       }
-      const result = await changeRecord(id, status,
-        (previous, details, now) => updatedRecord(previous, details, now, changes), '笔记已保存。');
+      const result = await changeRecord(id, status, { createIfMissing: canCreateRecord(view), patch: changes }, '笔记已保存。');
       if (!result) return;
       for (const [key, value] of Object.entries(changes)) {
         const draft = view.drafts[key];
@@ -476,17 +549,48 @@
     });
     remove.addEventListener('click', async () => {
       if (!window.confirm('删除此岗位档案？阶段记录、笔记和批注将一起删除。')) return;
-      if (!await changeRecord(id, status, () => null, '档案已删除。')) return;
+      if (!await changeRecord(id, status, { type: 'job:delete' }, '档案已删除。')) return;
       for (const draft of Object.values(view.drafts)) draft.control.value = draft.baseline = '';
     });
     return view;
   }
 
-  function updateDossier(view, record) {
+  function updateAiMatch(view, record, detailCtx) {
+    const match = record?.ai?.match;
+    const primary = detailCtx?.primary;
+    const live = match && detailCtx ? snapshot(detailCtx, readJdText(primary)) : null;
+    const liveFingerprint = match
+      ? computeJdFingerprint(live ? overlayNonEmptySnapshot(record, live) : record)
+      : '';
+    const recordChanged = view.record !== record;
+    if (recordChanged || view.aiLiveFingerprint !== liveFingerprint) {
+      view.aiLiveFingerprint = liveFingerprint;
+      view.aiJdStale = Boolean(match && (
+        match.jdFingerprint !== computeJdFingerprint(record) ||
+        (liveFingerprint && match.jdFingerprint !== liveFingerprint)
+      ));
+    }
+    const resumeStale = match?.mode === 'jd_only' ? resumeUpdatedAtById.size > 0
+      : match?.mode === 'resume_jd' && resumeUpdatedAtById.get(match.resumeId) !== match.resumeUpdatedAt;
+    const stale = view.aiJdStale || resumeStale;
+    const { aiMatch } = view;
+    if (!recordChanged && aiMatch.classList.contains('is-ai-stale') === stale) return;
+
+    const verdict = match && aiVerdicts[match.verdict];
+    const label = verdict?.[0] ?? 'AI 诊断';
+    aiMatch.textContent = label;
+    aiMatch.className = verdict ? `boss-job-helper-record-ai ${verdict[1]}` : 'boss-job-helper-record-ai';
+    aiMatch.classList.toggle('is-ai-stale', stale);
+    aiMatch.title = stale ? 'JD 或简历已更新 · 结果可能过期' : '在看板查看 AI 诊断';
+    aiMatch.setAttribute('aria-label', stale ? `${label} · ${aiMatch.title}` : label);
+  }
+
+  function updateDossier(view, record, detailCtx) {
+    updateAiMatch(view, record, detailCtx);
     const busy = pending.has(view.id);
     const disabled = !session.ready || busy;
     view.stagePills.setAttribute('aria-disabled', String(disabled));
-    view.save.disabled = disabled;
+    view.aiMatch.disabled = view.save.disabled = disabled;
     view.remove.disabled = view.exportButton.disabled = disabled || !record;
     for (const node of view.annotationList.querySelectorAll('button')) node.disabled = disabled;
     if (session.error) setStatus(view.status, session.error);
@@ -518,9 +622,7 @@
       const deleteButton = button('删除', 'boss-job-helper-record-delete');
       deleteButton.setAttribute('aria-label', `删除批注：${(quote || note).slice(0, 32)}`);
       deleteButton.disabled = disabled;
-      deleteButton.addEventListener('click', () => changeRecord(view.id, view.status, (previous, _details, now) =>
-        previous && { ...previous, updatedAt: now, annotations: previous.annotations.filter(annotation => annotation.id !== id) },
-      '批注已删除。'));
+      deleteButton.addEventListener('click', () => changeRecord(view.id, view.status, { removeAnnotationId: id }, '批注已删除。'));
       item.append(dot, body, deleteButton);
       view.annotationList.append(item);
     }
@@ -650,9 +752,7 @@
       if (pending.has(id)) return;
       const annotation = normalizeAnnotation({ id: crypto.randomUUID(), quote, note: note.value, color: form.elements.color.value });
       save.disabled = true;
-      const result = await changeRecord(id, status, (previous, details, now) => updatedRecord(previous, details, now, {
-        annotations: [...(previous?.annotations ?? []), annotation],
-      }), '批注已保存。');
+      const result = await changeRecord(id, status, { createIfMissing: selection.createIfMissing, addAnnotation: annotation }, '批注已保存。');
       if (result && popover === selection) {
         closePopover();
         setStatus(dossier.status, '批注已保存。');
@@ -680,7 +780,7 @@
     closePopover();
     const node = element('div', 'boss-job-helper-record-popover');
     const trigger = button('写批注', 'boss-job-helper-record-primary');
-    const state = { id: detail.id, block, node, rect, quote, editing: false };
+    const state = { id: detail.id, block, node, rect, quote, createIfMissing: canCreateRecord(dossier), editing: false };
     trigger.addEventListener('mousedown', event => event.preventDefault());
     trigger.addEventListener('click', () => editAnnotation(state));
     node.append(trigger);
@@ -805,7 +905,7 @@
       } else if (bar.parentElement !== box) {
         box.prepend(bar);
       }
-      updateDossier(dossier, records.get(detail.id));
+      updateDossier(dossier, records.get(detail.id), detail);
     }
     renderHighlights(detail, records.get(detail?.id)?.annotations);
     renderBadges(listPaths.has(route));
@@ -870,6 +970,7 @@
     dossier = detail = null;
     renderBadges(false);
     records.clear();
+    resumeUpdatedAtById.clear();
     companyIndex.clear();
     indexDirty = true;
     lastClickedCardId = null;

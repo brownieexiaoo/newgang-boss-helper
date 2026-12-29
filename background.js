@@ -1,7 +1,7 @@
 'use strict';
 
-if (typeof importScripts === 'function' && (!globalThis.JobCore || !globalThis.JobVault)) {
-  try { importScripts('core.js', 'vault.js'); } catch {}
+if (typeof importScripts === 'function' && (!globalThis.JobCore || !globalThis.JobCopilotSchema || !globalThis.JobVault)) {
+  try { importScripts('core.js', 'copilot-schema.js', 'vault.js'); } catch {}
 }
 
 const resumeRoute = /^https:\/\/www\.zhipin\.com\/web\/geek\/resume\/?(?:[?#].*)?$/;
@@ -68,9 +68,28 @@ const hydrationPromise = chrome.storage?.session?.get
       })
   : Promise.resolve();
 
-async function openDashboard(jobId, hash = '') {
+async function openDashboard(jobId, hashOrPanel = '', extra = {}) {
   const baseUrl = chrome.runtime.getURL('dashboard.html');
-  const fragment = jobId ? `job=${encodeURIComponent(String(jobId))}` : hash;
+  const id = jobId == null ? '' : String(jobId).trim();
+  const hash = hashOrPanel == null ? '' : String(hashOrPanel).trim();
+  const panel = hash.replace(/^#/, '');
+  let fragment = '';
+  if (id) {
+    fragment = `job=${encodeURIComponent(id)}`;
+    if (panel) fragment += `&panel=${encodeURIComponent(panel)}`;
+  } else if (panel) {
+    if (panel.toLowerCase() === 'vault') {
+      fragment = 'vault';
+    } else {
+      const params = new URLSearchParams();
+      params.set('panel', panel);
+      const company = typeof extra?.adhocCompany === 'string' ? extra.adhocCompany.trim() : '';
+      const title = typeof extra?.adhocTitle === 'string' ? extra.adhocTitle.trim() : '';
+      if (company) params.set('company', company);
+      if (title) params.set('title', title);
+      fragment = params.toString();
+    }
+  }
   const targetUrl = fragment ? `${baseUrl}#${fragment}` : baseUrl;
   let existing;
   try {
@@ -88,7 +107,10 @@ async function openDashboard(jobId, hash = '') {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== 'openDashboard') return;
-  openDashboard(message.jobId, message.hash).then(
+  openDashboard(message.jobId, message.panel || message.hash, {
+    adhocCompany: message.adhocCompany,
+    adhocTitle: message.adhocTitle,
+  }).then(
     () => sendResponse({ ok: true }),
     () => sendResponse({ ok: false }),
   );
@@ -1516,4 +1538,719 @@ chrome.runtime.onConnect?.addListener((port) => {
     // Keep activeJobsByScope running in the background even when the side panel closes!
     closeNativeHostIfIdle();
   });
+});
+
+// ---- Job Mutations & Copilot ----
+
+const jobMutationQueues = new Map();
+const activeCopilotTasks = new Map();
+const copilotScopeGen = new Map();
+const COPILOT_CONCURRENCY = 2;
+const bossJobRoute = /^https:\/\/www\.zhipin\.com\/(?:web\/geek\/(?:jobs|job-recommend|job)(?:[/?#]|$)|job_detail\/)/;
+const bossChatRoute = /^https:\/\/www\.zhipin\.com\/web\/geek\/chat/;
+const editableJobFields = ['title', 'company', 'salary', 'area', 'hrName', 'hrActive', 'url', 'jdText', 'nextStep', 'memo'];
+const snapshotPreservedFields = new Set(['title', 'company', 'salary', 'area', 'hrName', 'hrActive', 'url', 'jdText']);
+let runningCopilotTasks = 0;
+let copilotSettingsQueue = Promise.resolve();
+
+const copilotString = value => typeof value === 'string' ? value.trim() : '';
+const copilotFailure = (code, message) => ({ ok: false, code, message });
+const vaultNotReady = () => copilotFailure('vault_not_ready', '本地数据目录未就绪，请先绑定或恢复目录授权。');
+
+function isBossTabSender(sender, route) {
+  return sender?.id === chrome.runtime.id && sender.frameId === 0 &&
+    Number.isInteger(sender.tab?.id) && sender.tab.id >= 0 && route.test(sender.url ?? sender.tab.url ?? '');
+}
+
+function queueJobMutation(jobId, taskFn) {
+  const previous = jobMutationQueues.get(jobId) ?? Promise.resolve();
+  const result = previous.then(taskFn);
+  const tail = result.catch(() => {}).finally(() => {
+    if (jobMutationQueues.get(jobId) === tail) jobMutationQueues.delete(jobId);
+  });
+  jobMutationQueues.set(jobId, tail);
+  return result;
+}
+
+async function readJobRecord(jobId) {
+  const key = `job:${jobId}`;
+  const values = await chrome.storage.local.get(key);
+  const raw = values[key];
+  return raw && typeof raw === 'object' ? raw : null;
+}
+
+async function readCopilotVaultReady() {
+  const core = globalThis.JobCore;
+  const values = await chrome.storage.local.get(core.VAULT_META_KEY);
+  return core.isVaultReady(values[core.VAULT_META_KEY]);
+}
+
+function mutateJobRecord(jobId, op, { canWrite, expectedCreatedAt } = {}) {
+  return queueJobMutation(jobId, async () => {
+    const core = globalThis.JobCore;
+    const storage = chrome.storage.local;
+    if (!await readCopilotVaultReady()) return { ...vaultNotReady(), error: 'vault_not_ready' };
+    const previous = await readJobRecord(jobId);
+    if (op.setAiSlot && (!previous || (Number.isFinite(expectedCreatedAt) && previous.createdAt !== expectedCreatedAt))) {
+      return { ok: false, error: 'not_found', discardedDeleted: true };
+    }
+    if (!previous && op.createIfMissing === false) return { ok: false, error: 'not_found' };
+    if (canWrite && !canWrite()) return { ok: false, error: 'cancelled' };
+
+    const now = Date.now();
+    const patch = op.patch;
+    const draft = { ...previous, id: jobId, createdAt: previous?.createdAt ?? now, updatedAt: now };
+    for (const key of editableJobFields) {
+      const value = patch?.[key];
+      if (typeof value !== 'string') continue;
+      if (op.preserveExistingNonEmpty && snapshotPreservedFields.has(key) && !value.trim() && copilotString(previous?.[key])) continue;
+      draft[key] = value;
+    }
+    // Both write paths below normalize the replacement array via JobCore.normalizeAnnotation.
+    if (Array.isArray(patch?.annotations)) draft.annotations = patch.annotations;
+    const stage = op.transitionStage ?? patch?.stage;
+    if (!previous && stage) draft.stage = stage;
+    if (op.setAiSlot) {
+      const { task, value } = op.setAiSlot;
+      if (!Object.hasOwn(core.TASK_TO_AI_KEY, task)) return { ok: false, error: 'invalid_task' };
+      draft.ai = { ...(previous?.ai || {}), [core.TASK_TO_AI_KEY[task]]: value };
+    }
+
+    const record = previous && stage
+      ? core.transitionJobStage(draft, stage, now)
+      : core.normalizeJobRecord(draft);
+    // normalizeJobRecord also normalizes and bounds the combined AI slots.
+    if (op.setAiSlot && Number.isFinite(previous.updatedAt)) record.updatedAt = previous.updatedAt;
+    if (op.removeAnnotationId) {
+      record.annotations = record.annotations.filter(annotation => annotation.id !== op.removeAnnotationId);
+    }
+    if (op.updateAnnotation && typeof op.updateAnnotation === 'object') {
+      const targetAnnId = copilotString(op.updateAnnotation.id);
+      if (targetAnnId) {
+        record.annotations = record.annotations.map((annotation, idx) => {
+          if (annotation.id !== targetAnnId) return annotation;
+          return core.normalizeAnnotation({
+            ...annotation,
+            ...(typeof op.updateAnnotation.note === 'string' ? { note: op.updateAnnotation.note } : {}),
+            ...(typeof op.updateAnnotation.quote === 'string' ? { quote: op.updateAnnotation.quote } : {}),
+            ...(typeof op.updateAnnotation.color === 'string' ? { color: op.updateAnnotation.color } : {}),
+          }, idx, annotation.createdAt || now) || annotation;
+        });
+      }
+    }
+    if (op.addAnnotation) {
+      const id = copilotString(op.addAnnotation.id) || `ann-${createBindingToken()}`;
+      const annotation = core.normalizeAnnotation({ ...op.addAnnotation, id }, record.annotations.length, now);
+      if (annotation && !record.annotations.some(item => item.id === annotation.id)) record.annotations.push(annotation);
+    }
+    const section = copilotString(op.appendMemoSection);
+    if (section) record.memo = record.memo ? `${record.memo}\n\n${section}` : section;
+    await storage.set({ [`job:${jobId}`]: record });
+    return { ok: true, record };
+  });
+}
+
+function deleteJobRecord(jobId) {
+  return queueJobMutation(jobId, async () => {
+    if (!await readCopilotVaultReady()) return { ...vaultNotReady(), error: 'vault_not_ready' };
+    await chrome.storage.local.remove(`job:${jobId}`);
+    for (const task of activeCopilotTasks.values()) {
+      if (task.jobId !== jobId) continue;
+      if (task.tabId === null) cancelCopilotTask(task);
+      else task.discardedDeleted = true;
+    }
+    return { ok: true };
+  });
+}
+
+function isHostVersionAtLeast(version, minMajor, minMinor) {
+  const match = /^(\d+)\.(\d+)(?:\.|$)/.exec(String(version || ''));
+  if (!match) return false;
+  const major = Number(match[1]);
+  return major > minMajor || (major === minMajor && Number(match[2]) >= minMinor);
+}
+
+function copilotResumeUpdatedAt(record) {
+  return Number(record.updatedAt) || Number(record.parsedAt) || 0;
+}
+
+function sortedCopilotResumes(raw) {
+  return Array.isArray(raw)
+    ? raw.filter(record => copilotString(record?.id)).sort((a, b) => copilotResumeUpdatedAt(b) - copilotResumeUpdatedAt(a))
+    : [];
+}
+
+function copilotResumeMetadata(record) {
+  return {
+    id: record.id,
+    fileName: copilotString(record.fileName),
+    parsedAt: Number(record.parsedAt) || 0,
+    updatedAt: copilotResumeUpdatedAt(record),
+    parsedByLabel: copilotString(record.parsedByLabel),
+  };
+}
+
+async function readCopilotSettings() {
+  const core = globalThis.JobCore;
+  const key = core.COPILOT_SETTINGS_KEY;
+  const values = await chrome.storage.local.get(key);
+  return core.normalizeCopilotSettings(values[key]);
+}
+
+function saveCopilotSettings(patch) {
+  const result = copilotSettingsQueue.then(async () => {
+    const core = globalThis.JobCore;
+    const key = core.COPILOT_SETTINGS_KEY;
+    const values = await chrome.storage.local.get(key);
+    const previous = values[key];
+    const settings = core.normalizeCopilotSettings({ ...previous, ...patch });
+    if (settings.defaultResumeId !== previous?.defaultResumeId || settings.preferredAgent !== previous?.preferredAgent) {
+      await chrome.storage.local.set({ [key]: settings });
+    }
+    return { ok: true, settings };
+  });
+  copilotSettingsQueue = result.catch(() => {});
+  return result;
+}
+
+async function detectCopilotAgents() {
+  const [result, settings, history] = await Promise.all([
+    callNativeVault({ type: 'detect' }, 5000),
+    readCopilotSettings(),
+    chrome.storage.local.get(HISTORY_STORAGE_KEY),
+  ]);
+  const hostVersion = result.hostVersion || '';
+  return {
+    ok: Boolean(result.ok),
+    hostVersion,
+    hostOutdated: Boolean(hostVersion && !isHostVersionAtLeast(hostVersion, 2, 1)),
+    agents: Array.isArray(result.agents) ? result.agents : [],
+    settings,
+    resumes: sortedCopilotResumes(history[HISTORY_STORAGE_KEY]).map(copilotResumeMetadata),
+    ...(result.code && { code: result.code }),
+    ...(result.message && { message: result.message }),
+  };
+}
+
+function summarizeCopilotJob(raw, id) {
+  const job = globalThis.JobCore.normalizeJobRecord({ ...raw, id }, id, 0);
+  const schema = globalThis.JobCopilotSchema;
+  return {
+    id, title: job.title, company: job.company, salary: job.salary, area: job.area,
+    hasFullJd: schema.serializeJobForCopilot(job).hasFullJd,
+    jdFingerprint: schema.computeJdFingerprint(job),
+    aiGreetings: job.ai?.greetings ?? null,
+    aiMatchVerdict: job.ai?.match?.verdict ?? '',
+  };
+}
+
+async function getCopilotChatContext(message, tabId = null) {
+  const core = globalThis.JobCore;
+  const jobId = copilotString(message.jobId);
+  const read = () => chrome.storage.local.get(null);
+  const all = await (jobId ? queueJobMutation(jobId, read) : read());
+  const jobs = Object.entries(all).filter(([key, value]) => key.startsWith('job:') && key.length > 4 &&
+    value && typeof value === 'object');
+  jobs.sort(([aKey, a], [bKey, b]) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0) ||
+    (aKey < bKey ? -1 : Number(aKey > bKey)));
+  const summaries = new Map();
+  const summarize = ([key, raw]) => {
+    if (!summaries.has(key)) summaries.set(key, summarizeCopilotJob(raw, key.slice(4)));
+    return summaries.get(key);
+  };
+
+  const normalized = value => core.normalizeCompanyName(value).toLowerCase();
+  const company = normalized(message.company);
+  const title = normalized(message.title);
+  const exact = jobId && jobs.find(([key]) => key === `job:${jobId}`);
+  const matches = !exact && company && title
+    ? jobs.filter(([, job]) => normalized(job.company) === company && normalized(job.title) === title)
+    : [];
+  let matchType = 'none';
+  let matchedJob = null;
+  let candidates = [];
+  if (exact) {
+    matchType = 'exact_id';
+    matchedJob = summarize(exact);
+  } else if (jobId) {
+    matchType = 'id_not_saved';
+    candidates = matches.map(summarize);
+  } else if (matches.length === 1) {
+    matchType = 'company_title_unique';
+    matchedJob = summarize(matches[0]);
+  } else if (matches.length > 1) {
+    matchType = 'company_title_ambiguous';
+    candidates = matches.map(summarize);
+  }
+
+  const settings = core.normalizeCopilotSettings(all[core.COPILOT_SETTINGS_KEY]);
+  const resumes = sortedCopilotResumes(all[HISTORY_STORAGE_KEY]).map(copilotResumeMetadata);
+  const preferredDefaultResumeId = settings.defaultResumeId || '';
+  const hasPreferredDefault = Boolean(preferredDefaultResumeId && resumes.some(record => record.id === preferredDefaultResumeId));
+  const defaultResumeId = hasPreferredDefault ? preferredDefaultResumeId : resumes[0]?.id || '';
+  const defaultResumeMissing = Boolean(preferredDefaultResumeId && !hasPreferredDefault);
+  const conversationKey = copilotString(message.conversationKey);
+  const runningTask = tabId !== null && conversationKey
+    ? activeCopilotTasks.get(`chat:${tabId}:${conversationKey}`) || null
+    : null;
+  const activeJobEntry = runningTask?.jobId ? jobs.find(([key]) => key === `job:${runningTask.jobId}`) : null;
+  const activeTask = runningTask
+    ? {
+      scopeKey: runningTask.scopeKey,
+      requestId: runningTask.requestId,
+      jobId: runningTask.jobId,
+      activeJob: activeJobEntry ? summarize(activeJobEntry) : null,
+      task: runningTask.task,
+      mode: runningTask.mode,
+      conversationKey: runningTask.conversationKey,
+      startedAt: runningTask.startedAt || runningTask.queuedAt,
+      ...runningTask.progress,
+    }
+    : null;
+  return {
+    ok: true, matchType, matchedJob, candidates, recentJobs: jobs.slice(0, 15).map(summarize),
+    resumes, defaultResumeId, preferredDefaultResumeId, defaultResumeMissing, settings,
+    vaultReady: core.isVaultReady(all[core.VAULT_META_KEY]),
+    ...(activeTask ? { activeTask } : {}),
+  };
+}
+
+async function prepareCopilotContext(message) {
+  const schema = globalThis.JobCopilotSchema;
+  const { task, mode } = message;
+  if (!schema.isValidTaskMode(task, mode)) return copilotFailure('invalid_task_mode', '岗位助手任务或模式无效。');
+  if (!await readCopilotVaultReady()) return vaultNotReady();
+
+  const settings = await readCopilotSettings();
+  let resumeContext = null;
+  let resume;
+  if (mode === 'resume_jd') {
+    const history = await chrome.storage.local.get(HISTORY_STORAGE_KEY);
+    const resumes = sortedCopilotResumes(history[HISTORY_STORAGE_KEY]);
+    const selectedId = copilotString(message.resumeId);
+    const selected = selectedId && resumes.find(record => record.id === selectedId);
+    const preferred = resumes.find(record => record.id === settings.defaultResumeId);
+    for (const record of new Set([selected, preferred, ...resumes])) {
+      if (!record) continue;
+      resumeContext = schema.serializeResumeForCopilot(record, task);
+      if (resumeContext) {
+        resume = record;
+        break;
+      }
+    }
+    if (!resume) return copilotFailure('no_resume', '尚无可用简历档案，请先导入简历。');
+  }
+
+  const jobId = copilotString(message.jobId);
+  const job = jobId ? await queueJobMutation(jobId, () => readJobRecord(jobId)) : null;
+  if (jobId && !job) return copilotFailure('not_found', '岗位档案已删除或尚未保存。');
+  const source = job ?? (task === 'greeting' ? message.adhocContext : null);
+  if (!source) return copilotFailure('no_job', '请先保存或关联岗位档案。');
+  const jobContext = schema.serializeJobForCopilot(source);
+  const meta = {
+    resumeId: resume?.id || '',
+    resumeFileName: resume ? copilotString(resume.fileName) : '',
+    resumeUpdatedAt: resume ? copilotResumeUpdatedAt(resume) : 0,
+    jdFingerprint: schema.computeJdFingerprint(source),
+    hasFullJd: jobContext.hasFullJd,
+  };
+  return {
+    ok: true, jobId, jobContext, resumeContext, settings, meta,
+    jobCreatedAt: job?.createdAt, styleHint: copilotString(message.styleHint).slice(0, 200),
+  };
+}
+
+function broadcastCopilot(task, message) {
+  const payload = {
+    scopeKey: task.scopeKey,
+    requestId: task.requestId,
+    jobId: task.jobId,
+    task: task.task,
+    mode: task.mode,
+    conversationKey: task.conversationKey,
+    ...message,
+  };
+  if (task.tabId === null) chrome.runtime.sendMessage?.(payload)?.catch(() => {});
+  else chrome.tabs.sendMessage?.(task.tabId, payload)?.catch(() => {});
+}
+
+function isActiveCopilotTask(task) {
+  return activeCopilotTasks.get(task.scopeKey) === task;
+}
+
+function finishCopilotTask(task, result) {
+  if (!isActiveCopilotTask(task)) return;
+  activeCopilotTasks.delete(task.scopeKey);
+  broadcastCopilot(task, {
+    type: 'copilot:done',
+    ok: result.ok,
+    data: result.data ?? null,
+    warnings: result.warnings ?? [],
+    record: result.record ?? null,
+    code: result.code ?? '',
+    message: result.message ?? '',
+    agentId: result.agentId || task.agentId,
+    agentLabel: result.agentLabel || '',
+    durationMs: result.durationMs ?? Date.now() - (task.startedAt || task.queuedAt),
+  });
+}
+
+function cancelCopilotTask(task) {
+  task.controller?.abort();
+  finishCopilotTask(task, copilotFailure('cancelled', '已停止岗位助手任务。'));
+}
+
+function callNativeCopilot(task, request, onProgress) {
+  return new Promise(resolve => {
+    const chunks = new Map();
+    const signal = task.controller.signal;
+    let port;
+    let timer;
+    let settled = false;
+
+    const finish = (result, disconnected = false) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      if (port && !disconnected) port.disconnect();
+      resolve(result);
+    };
+    const cancel = () => {
+      if (port) {
+        try {
+          port.postMessage({ type: 'cancel', requestId: task.requestId });
+        } catch {
+          // The connection can close before cancellation reaches the host.
+        }
+      }
+      finish(copilotFailure('cancelled', '已停止岗位助手任务。'));
+    };
+    const send = message => {
+      try {
+        port.postMessage(message);
+      } catch (err) {
+        finish(copilotFailure('bridge_error', err?.message || '无法向本地桥接发送请求。'));
+      }
+    };
+    const receive = response => {
+      if (settled || !response || (response.requestId && response.requestId !== task.requestId)) return;
+      if (response.type === 'detect:result') {
+        if (!isHostVersionAtLeast(response.hostVersion, 2, 1)) {
+          finish(copilotFailure('host_outdated', '本地桥接版本过旧，请在扩展根目录运行 node native-host/install.mjs <扩展ID>。'));
+          return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(copilotFailure('timeout', '本地 Agent 响应超时。')), 5 * 60 * 1000);
+        send(request);
+      } else if (response.type === 'copilot:progress') {
+        onProgress(response);
+      } else if (response.type === 'vault:chunk' && response.field === '__envelope__') {
+        if (Number.isInteger(response.index) && response.index >= 0 && typeof response.data === 'string') {
+          chunks.set(response.index, response.data);
+        }
+      } else if (response.chunkedEnvelope === true) {
+        const parts = [];
+        for (let index = 0; index < response.chunkCount && chunks.has(index); index++) parts.push(chunks.get(index));
+        if (!parts.length || parts.length !== response.chunkCount || parts.length !== chunks.size) {
+          finish(copilotFailure('io_error', '本地桥接分片传输不完整，请重试。'));
+          return;
+        }
+        try {
+          const result = JSON.parse(parts.join(''));
+          finish(typeof result?.ok === 'boolean' ? result : copilotFailure('io_error', '本地桥接结果无效，请重试。'));
+        } catch {
+          finish(copilotFailure('io_error', '本地桥接分片解析失败，请重试。'));
+        }
+      } else if (response.type === 'copilot:result' || response.type === 'error') {
+        finish(response);
+      }
+    };
+
+    signal.addEventListener('abort', cancel, { once: true });
+    if (typeof globalThis.__newgangNativeCopilotRun === 'function') {
+      const progress = value => receive({ type: 'copilot:progress', ...value });
+      const callbacks = Object.assign(progress, { onProgress: progress, signal });
+      Promise.resolve().then(() => {
+        if (!signal.aborted) return globalThis.__newgangNativeCopilotRun(request, callbacks, signal);
+      }).then(result => {
+        if (result) receive({ type: 'copilot:result', ...result });
+        else finish(copilotFailure('host_error', '本地 Agent 未返回结果。'));
+      }, err => finish(copilotFailure('host_error', err?.message || '本地 Agent 执行失败。')));
+      return;
+    }
+
+    try {
+      port = chrome.runtime.connectNative?.(NATIVE_HOST_NAME);
+    } catch (err) {
+      finish(copilotFailure('bridge_missing', err?.message || '未安装本机桥接。'));
+      return;
+    }
+    if (!port) {
+      finish(copilotFailure('bridge_missing', '未安装本机桥接。'));
+      return;
+    }
+    port.onMessage.addListener(response => {
+      if (response?.requestId === task.requestId) receive(response);
+    });
+    port.onDisconnect.addListener(() => {
+      const error = chrome.runtime.lastError;
+      finish(copilotFailure('bridge_missing', error?.message || '本地桥接已断开。'), true);
+    });
+    timer = setTimeout(() => finish(copilotFailure('timeout', '本地桥接响应超时。')), 5000);
+    send({ type: 'detect', requestId: task.requestId });
+  });
+}
+
+function nativeCopilotContent(task, data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data) || data.mode !== task.mode) return data;
+  // The host returns normalized output. Revalidate only the model fields, then attach local metadata.
+  const { mode, resumeId, resumeFileName, resumeUpdatedAt, jdFingerprint, generatedAt, agentLabel, hasFullJd, ...content } = data;
+  if (task.task === 'match' && mode === 'resume_jd' &&
+      Array.isArray(content.coreRequirements) && content.coreRequirements.length === 0) {
+    delete content.coreRequirements;
+  }
+  if (mode === 'jd_only') {
+    for (const key of task.task === 'match' ? ['highlights', 'gaps'] : ['weaknessDefenses']) {
+      if (Array.isArray(content[key]) && content[key].length === 0) delete content[key];
+    }
+    if (task.task === 'interview' && Array.isArray(content.deepDiveQuestions)) {
+      content.deepDiveQuestions = content.deepDiveQuestions.map(item => {
+        if (!item || typeof item !== 'object' || item.resumeAnchor !== '') return item;
+        const { resumeAnchor: _omit, ...rest } = item;
+        return rest;
+      });
+    }
+  }
+  return content;
+}
+
+async function runCopilotTask(task) {
+  const { jobContext, resumeContext, styleHint, meta } = task.context;
+  const result = await callNativeCopilot(task, {
+    type: 'copilot:run', requestId: task.requestId, task: task.task, mode: task.mode,
+    agentId: task.agentId, jobContext, resumeContext, styleHint,
+  }, progress => {
+    if (!isActiveCopilotTask(task)) return;
+    const { stage, attempt, maxAttempts, elapsedMs, message } = progress;
+    task.progress = { stage, attempt, maxAttempts, elapsedMs, message };
+    broadcastCopilot(task, { type: 'copilot:progress', ...task.progress });
+  });
+  if (!result?.ok || !isActiveCopilotTask(task)) return result;
+  const validated = globalThis.JobCopilotSchema.validateCopilotOutput(task.task, task.mode, nativeCopilotContent(task, result.data), {
+    ...meta, generatedAt: Date.now(), agentLabel: result.agentLabel || '',
+  });
+  const warnings = [...new Set([...(result.warnings || []), ...validated.warnings])];
+  const selectionWarning = await task.selectionWarning;
+  if (selectionWarning) warnings.push(selectionWarning);
+  if (!validated.ok) {
+    return { ...result, ...copilotFailure('schema_invalid', validated.errors[0]?.message || '岗位助手输出格式无效。'), data: null, warnings };
+  }
+
+  let record = null;
+  if (task.jobId) {
+    const stored = task.discardedDeleted ? { ok: false, error: 'not_found' } : await mutateJobRecord(task.jobId, {
+      setAiSlot: { task: task.task, value: validated.data },
+    }, {
+      canWrite: () => isActiveCopilotTask(task) && !task.discardedDeleted,
+      expectedCreatedAt: task.context.jobCreatedAt,
+    });
+    if (!stored.ok) {
+      return {
+        ...result, ...copilotFailure(task.discardedDeleted ? 'not_found' : stored.error,
+          stored.message || '岗位档案已删除或任务已停止。'), data: null, warnings,
+      };
+    }
+    record = stored.record;
+  }
+  return { ...result, data: validated.data, warnings, record };
+}
+
+function pumpCopilotTasks() {
+  for (const task of activeCopilotTasks.values()) {
+    if (runningCopilotTasks >= COPILOT_CONCURRENCY) break;
+    if (task.controller) continue;
+    runningCopilotTasks++;
+    task.startedAt = Date.now();
+    task.controller = new AbortController();
+    task.progress = { stage: 'starting' };
+    runCopilotTask(task).then(
+      result => finishCopilotTask(task, result),
+      err => finishCopilotTask(task, copilotFailure('copilot_error', err?.message || '岗位助手执行失败。')),
+    ).finally(() => {
+      runningCopilotTasks--;
+      pumpCopilotTasks();
+    });
+  }
+}
+
+async function startCopilotTask(message, tabId) {
+  const { task, mode } = message;
+  const conversationKey = copilotString(message.conversationKey);
+  if (tabId !== null && !conversationKey) return copilotFailure('invalid_request', '当前会话尚未就绪。');
+  if (!globalThis.JobCopilotSchema.isValidTaskMode(task, mode)) {
+    return copilotFailure('invalid_task_mode', '岗位助手任务或模式无效。');
+  }
+  const scopeKey = tabId === null
+    ? `dashboard:${copilotString(message.jobId)}:${task}`
+    : `chat:${tabId}:${conversationKey}`;
+  const generation = (copilotScopeGen.get(scopeKey)?.generation ?? 0) + 1;
+  const preparation = { generation };
+  copilotScopeGen.set(scopeKey, preparation);
+
+  let context;
+  try {
+    context = await prepareCopilotContext(message);
+    if (copilotScopeGen.get(scopeKey) !== preparation || preparation.generation !== generation) {
+      return copilotFailure('cancelled', '已停止岗位助手任务。');
+    }
+  } finally {
+    if (copilotScopeGen.get(scopeKey) === preparation) copilotScopeGen.delete(scopeKey);
+  }
+  if (!context.ok) return context;
+  const previous = activeCopilotTasks.get(scopeKey);
+  if (previous) cancelCopilotTask(previous);
+
+  const selectedAgent = globalThis.JobCore.normalizeCopilotSettings({ preferredAgent: message.agentId }).preferredAgent;
+  const agentId = selectedAgent || context.settings.preferredAgent;
+  const remembered = {};
+  if (selectedAgent) remembered.preferredAgent = selectedAgent;
+  if (context.meta.resumeId && context.meta.resumeId === copilotString(message.resumeId)) remembered.defaultResumeId = context.meta.resumeId;
+  const selectionWarning = Object.keys(remembered).length
+    ? saveCopilotSettings(remembered).then(() => '', () => '未能保存本次使用的简历或 Agent 偏好。')
+    : '';
+  const requestId = createBindingToken();
+  activeCopilotTasks.set(scopeKey, {
+    context, scopeKey, requestId, task, mode, conversationKey, tabId, agentId, selectionWarning,
+    jobId: context.jobId, queuedAt: Date.now(), progress: { stage: 'queued' },
+  });
+  return { ok: true, started: true, requestId, scopeKey };
+}
+
+function cancelRequestedCopilotTask(message, tabId) {
+  const requestId = copilotString(message.requestId);
+  const scopePrefix = tabId === null ? 'dashboard:' : `chat:${tabId}:`;
+  const explicitScope = copilotString(message.scopeKey) || copilotString(message.requestKey);
+  if (explicitScope && !explicitScope.startsWith(scopePrefix)) {
+    return { ok: true, cancelled: false };
+  }
+  const scopeKey = explicitScope
+    || (tabId !== null && copilotString(message.conversationKey) ? `chat:${tabId}:${copilotString(message.conversationKey)}` : '')
+    || (tabId === null && copilotString(message.jobId) && copilotString(message.task) ? `dashboard:${copilotString(message.jobId)}:${copilotString(message.task)}` : '');
+
+  const preparation = scopeKey ? copilotScopeGen.get(scopeKey) : null;
+  if (preparation) preparation.generation++;
+  let task = scopeKey ? activeCopilotTasks.get(scopeKey) : null;
+  if (!task && requestId) {
+    for (const candidate of activeCopilotTasks.values()) {
+      if (candidate.tabId === tabId && candidate.requestId === requestId) {
+        task = candidate;
+        break;
+      }
+    }
+  }
+  if (task && task.tabId === tabId && (!requestId || task.requestId === requestId)) {
+    cancelCopilotTask(task);
+    return { ok: true, cancelled: true };
+  }
+  return { ok: true, cancelled: Boolean(preparation) };
+}
+
+function getActiveCopilotTasks(message, tabId) {
+  const jobId = copilotString(message.jobId);
+  const tasks = [];
+  for (const task of activeCopilotTasks.values()) {
+    if (task.tabId !== tabId || (jobId && task.jobId !== jobId)) continue;
+    const { scopeKey, requestId, jobId: id, task: kind, mode, conversationKey, agentId, queuedAt, startedAt, progress } = task;
+    tasks.push({ scopeKey, requestId, jobId: id, task: kind, mode, conversationKey, agentId, queuedAt, startedAt, ...progress });
+  }
+  return { ok: true, tasks };
+}
+
+async function buildManualCopilotPrompt(message) {
+  const context = await prepareCopilotContext(message);
+  if (!context.ok) return context;
+  const { task, mode } = message;
+  const schema = globalThis.JobCopilotSchema;
+  return {
+    ok: true,
+    prompt: schema.buildCopilotPrompt(task, mode, context),
+    schemaString: schema.getCopilotJsonSchemaString(task, mode),
+    ...context.meta,
+  };
+}
+
+async function applyManualCopilotInput(message) {
+  const context = await prepareCopilotContext(message);
+  if (!context.ok) return context;
+  const { task, mode, rawText } = message;
+  const result = globalThis.JobCopilotSchema.parseManualCopilotInput(task, mode, rawText, {
+    ...context.meta, generatedAt: Date.now(), agentLabel: '手动模式',
+  });
+  if (!result.ok) return { ...result, record: null, message: result.errors[0]?.message || '岗位助手输出格式无效。' };
+  if (!context.jobId) return { ...result, record: null, message: '' };
+  const stored = await mutateJobRecord(context.jobId, { setAiSlot: { task, value: result.data } }, {
+    expectedCreatedAt: context.jobCreatedAt,
+  });
+  if (!stored.ok) return { ...result, ...copilotFailure(stored.error, stored.message || '岗位档案已删除。'), data: null, record: null };
+  return { ...result, record: stored.record, message: '' };
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const type = message?.type;
+  const jobMessage = type === 'job:mutate' || type === 'job:delete';
+  const copilotMessage = typeof type === 'string' && type.startsWith('copilot:');
+  if (!jobMessage && !copilotMessage) return;
+
+  const trusted = isTrustedExtensionPageSender(sender);
+  if (!trusted && !isBossTabSender(sender, jobMessage ? bossJobRoute : bossChatRoute)) {
+    sendResponse({ ok: false, error: 'forbidden_sender' });
+    return;
+  }
+  const tabId = trusted ? null : sender.tab.id;
+  if (tabId !== null && type === 'copilot:buildManualPrompt') {
+    sendResponse(copilotFailure('open_dashboard_manual',
+      '为保护简历隐私，请前往新岗看板使用手动模式复制提示词，或直接在此粘贴纯文本开场白草稿。'));
+    return;
+  }
+  if (tabId !== null && (type === 'copilot:run' || type === 'copilot:applyManual') &&
+      (message.task !== 'greeting' || message.mode !== 'resume_jd')) {
+    sendResponse({ ok: false, error: 'forbidden_sender' });
+    return;
+  }
+
+  let result;
+  if (jobMessage) {
+    const jobId = copilotString(message.jobId);
+    if (!jobId) {
+      sendResponse({ ok: false, error: 'invalid_job_id' });
+      return;
+    }
+    const op = message.op && typeof message.op === 'object' ? message.op : message;
+    if (tabId !== null && (Object.hasOwn(op, 'setAiSlot') || Object.hasOwn(op, 'appendMemoSection'))) {
+      sendResponse({ ok: false, error: 'forbidden_sender' });
+      return;
+    }
+    result = type === 'job:delete' ? deleteJobRecord(jobId) : mutateJobRecord(jobId, op);
+  } else {
+    switch (type) {
+      case 'copilot:detectAgents': result = detectCopilotAgents(); break;
+      case 'copilot:saveSettings': result = saveCopilotSettings(message.patch || message.settings || message); break;
+      case 'copilot:getChatContext': result = getCopilotChatContext(message, tabId); break;
+      case 'copilot:run': result = startCopilotTask(message, tabId); break;
+      case 'copilot:cancel': sendResponse(cancelRequestedCopilotTask(message, tabId)); return;
+      case 'copilot:getActive': sendResponse(getActiveCopilotTasks(message, tabId)); return;
+      case 'copilot:buildManualPrompt': result = buildManualCopilotPrompt(message); break;
+      case 'copilot:applyManual': result = applyManualCopilotInput(message); break;
+      default: return;
+    }
+  }
+  result.then(response => {
+    sendResponse(response);
+    if (type === 'copilot:run' && response.started) pumpCopilotTasks();
+  }, err => {
+    const message = err?.message || '无法读取或保存本地数据。';
+    sendResponse({ ...copilotFailure('storage_error', message), error: 'storage_error' });
+  });
+  return true;
 });

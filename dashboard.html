@@ -307,6 +307,140 @@
           </div>
         </section>
 
+        <section class="card editor-section-card ai-copilot-card" aria-label="AI 岗位助手">
+          <details id="aiCopilotSection" class="ai-copilot-details">
+            <summary class="ai-copilot-summary">
+              <div class="section-title-group">
+                <span class="ai-copilot-chevron" aria-hidden="true">▸</span>
+                <h2 class="section-title">AI 岗位助手</h2>
+                <span id="aiSummaryBadge" class="pill pill-muted">未诊断</span>
+                <span id="aiSummaryStaleBadge" class="pill pill-warn" hidden>可能过期</span>
+              </div>
+              <span class="section-hint">本地 Agent · 匹配诊断 / 开场白 / 面试提纲</span>
+            </summary>
+
+            <div id="aiCopilotBody" class="ai-copilot-body">
+              <div class="ai-context-bar" aria-label="简历与本地 Agent 设置">
+                <div class="ai-picker-group">
+                  <div id="aiResumePickerWrap" class="ai-picker-wrap">
+                    <button
+                      id="aiResumePickerBtn"
+                      type="button"
+                      class="ai-picker-btn"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-controls="aiResumeMenu"
+                    >
+                      <span class="ai-picker-label">简历</span>
+                      <span id="aiResumePickerText" class="ai-picker-value">加载中…</span>
+                      <svg class="ai-picker-chevron" width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </button>
+                    <div id="aiResumeMenu" class="ai-popover-menu" role="menu" aria-label="选择简历档案" hidden></div>
+                  </div>
+
+                  <div id="aiAgentPickerWrap" class="ai-picker-wrap">
+                    <button
+                      id="aiAgentPickerBtn"
+                      type="button"
+                      class="ai-picker-btn"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      aria-controls="aiAgentMenu"
+                    >
+                      <span class="ai-picker-label">Agent</span>
+                      <span id="aiAgentPickerText" class="ai-picker-value">检测中…</span>
+                      <svg class="ai-picker-chevron" width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </button>
+                    <div id="aiAgentMenu" class="ai-popover-menu" role="menu" aria-label="选择本地 Agent" hidden></div>
+                  </div>
+
+                  <button id="aiGoImportResumeBtn" type="button" class="btn btn-subtle btn-xs ai-import-resume-btn" hidden>
+                    去 BOSS 简历页导入 PDF ↗
+                  </button>
+                </div>
+
+                <div class="ai-context-right">
+                  <button
+                    id="aiManualToggleBtn"
+                    type="button"
+                    class="btn btn-ghost btn-xs ai-manual-toggle-btn"
+                    aria-pressed="false"
+                  >手动模式</button>
+                </div>
+              </div>
+
+              <div class="ai-tabs-row">
+                <div class="ai-tablist" role="tablist" aria-label="AI 岗位助手功能页签">
+                  <button
+                    id="aiTabMatchBtn"
+                    type="button"
+                    class="ai-tab-btn is-active"
+                    role="tab"
+                    aria-selected="true"
+                  >匹配诊断</button>
+                  <button
+                    id="aiTabGreetingBtn"
+                    type="button"
+                    class="ai-tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                  >定制开场白</button>
+                  <button
+                    id="aiTabInterviewBtn"
+                    type="button"
+                    class="ai-tab-btn"
+                    role="tab"
+                    aria-selected="false"
+                  >面试提纲</button>
+                </div>
+              </div>
+
+              <div class="ai-action-bar">
+                <div class="ai-action-buttons">
+                  <button id="aiRunBtn" type="button" class="btn btn-primary btn-sm">生成匹配诊断</button>
+                  <button id="aiStopBtn" type="button" class="btn btn-subtle btn-sm" hidden>停止</button>
+                  <span id="aiStaleBadge" class="ai-stale-chip" hidden></span>
+                </div>
+                <div id="aiStatusLine" class="ai-status-line" role="status" aria-live="polite"></div>
+              </div>
+
+              <div id="aiProgressTrack" class="ai-progress-track" hidden aria-hidden="true">
+                <div id="aiProgressFill" class="ai-progress-fill"></div>
+              </div>
+
+              <div id="aiManualPanel" class="ai-manual-panel" hidden>
+                <div class="ai-manual-head">
+                  <span class="ai-manual-title">手动模式（无 CLI 兜底）</span>
+                  <span id="aiManualHint" class="ai-manual-hint">复制完整提示词发给任意模型，再将返回的 JSON 粘贴到下方校验入库</span>
+                </div>
+                <div class="ai-manual-actions-top">
+                  <button id="aiCopyPromptBtn" type="button" class="btn btn-subtle btn-xs">复制完整提示词</button>
+                </div>
+                <textarea
+                  id="aiManualInput"
+                  class="textarea ai-manual-textarea"
+                  rows="5"
+                  placeholder="粘贴外部模型返回的 JSON 结果（定制开场白也可直接粘贴一条纯文本草稿）…"
+                  aria-label="粘贴手动 AI 输出"
+                ></textarea>
+                <div class="ai-manual-footer">
+                  <button id="aiApplyManualBtn" type="button" class="btn btn-secondary btn-xs">校验并保存</button>
+                </div>
+              </div>
+
+              <div id="aiResultContainer" class="ai-result-container"></div>
+
+              <div id="aiResultFooterActions" class="ai-result-footer-actions" hidden>
+                <button id="aiAppendMemoBtn" type="button" class="btn btn-subtle btn-sm" hidden>追加到面试笔记</button>
+              </div>
+            </div>
+          </details>
+        </section>
+
         <section class="card editor-section-card" aria-label="面试与笔试笔记">
           <div class="section-head">
             <div class="section-title-group">
@@ -533,6 +667,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="core.js"></script>
+  <script src="copilot-schema.js"></script>
   <script src="vault.js"></script>
   <script src="dashboard.js"></script>
 </body>

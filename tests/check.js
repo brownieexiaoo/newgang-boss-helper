@@ -9,6 +9,7 @@ const path = require('path');
 const root = path.resolve(__dirname, '..');
 const jsFiles = [
   'core.js',
+  'copilot-schema.js',
   'vault.js',
   'background.js',
   'content.js',
@@ -26,6 +27,7 @@ const esmFiles = [
   'native-host/install.mjs',
   'tests/resume-check.mjs',
   'tests/vault-check.mjs',
+  'tests/copilot-check.mjs',
 ];
 const scriptFiles = [...jsFiles, ...esmFiles];
 
@@ -63,6 +65,12 @@ for (const script of ['popup.js', 'dashboard.js', 'resume-panel.mjs']) {
     assert(htmlIds.has(id), `Missing id="${id}" in ${base}.html`);
   }
   assert(!html.includes('<select') && !/<select\b/i.test(html), `Unexpected <select> dropdown in ${base}.html`);
+  if (script === 'dashboard.js') {
+    const sources = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*(['"])([^'"]+)\1/gi)].map(match => match[2]);
+    const schemaIndex = sources.indexOf('copilot-schema.js');
+    assert(schemaIndex >= 0 && schemaIndex < sources.indexOf('dashboard.js'),
+      'dashboard.html must load copilot-schema.js before dashboard.js');
+  }
 }
 
 // 4. Bundled PDF.js assets must be present and private to the extension.
@@ -118,6 +126,9 @@ for (const file of scanFiles) {
   const content = fs.readFileSync(path.join(root, file), 'utf8');
   for (const pattern of secretPatterns) {
     assert(!pattern.test(content), `Potential secret detected in ${file}`);
+  }
+  if (file === 'chat.js' || file === 'records.js') {
+    assert.doesNotMatch(content, /\binnerHTML\b/, `Unexpected innerHTML in ${file}`);
   }
   if (resumeRuntimeFiles.has(file)) {
     if (file === 'resume-panel.mjs') {
@@ -214,7 +225,8 @@ assert.strictEqual(parsed.stats.jobs, 1);
 assert.strictEqual(parsed.stats.hidden, 1);
 assert.strictEqual(C.parseBackupPayload('{bad json').ok, false);
 
-execFileSync(process.execPath, [path.join(root, 'tests', 'resume-check.mjs')], { stdio: 'inherit' });
-execFileSync(process.execPath, [path.join(root, 'tests', 'vault-check.mjs')], { stdio: 'inherit' });
+for (const file of ['resume-check.mjs', 'vault-check.mjs', 'copilot-check.mjs']) {
+  execFileSync(process.execPath, [path.join(root, 'tests', file)], { stdio: 'inherit' });
+}
 
 console.log(`All checks passed (v${manifest.version}, ${scriptFiles.length} scripts verified).`);
