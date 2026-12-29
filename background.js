@@ -1548,6 +1548,9 @@ const copilotScopeGen = new Map();
 const COPILOT_CONCURRENCY = 2;
 const bossJobRoute = /^https:\/\/www\.zhipin\.com\/(?:web\/geek\/(?:jobs|job-recommend|job)(?:[/?#]|$)|job_detail\/)/;
 const bossChatRoute = /^https:\/\/www\.zhipin\.com\/web\/geek\/chat/;
+const bossJobCopilotTypes = new Set([
+  'copilot:detectAgents', 'copilot:saveSettings', 'copilot:getActive', 'copilot:cancel', 'copilot:run',
+]);
 const editableJobFields = ['title', 'company', 'salary', 'area', 'hrName', 'hrActive', 'url', 'jdText', 'nextStep', 'memo'];
 const snapshotPreservedFields = new Set(['title', 'company', 'salary', 'area', 'hrName', 'hrActive', 'url', 'jdText']);
 let runningCopilotTasks = 0;
@@ -1870,8 +1873,14 @@ function broadcastCopilot(task, message) {
     conversationKey: task.conversationKey,
     ...message,
   };
-  if (task.tabId === null) chrome.runtime.sendMessage?.(payload)?.catch(() => {});
-  else chrome.tabs.sendMessage?.(task.tabId, payload)?.catch(() => {});
+  if (task.tabId !== null) {
+    chrome.tabs.sendMessage?.(task.tabId, payload)?.catch(() => {});
+    return;
+  }
+  chrome.runtime.sendMessage?.(payload)?.catch(() => {});
+  for (const tabId of task.notifyTabIds) {
+    chrome.tabs.sendMessage?.(tabId, payload)?.catch(() => {});
+  }
 }
 
 function isActiveCopilotTask(task) {
@@ -2084,7 +2093,8 @@ function pumpCopilotTasks() {
   }
 }
 
-async function startCopilotTask(message, tabId) {
+async function startCopilotTask(message, senderTabId, senderKind) {
+  const tabId = senderKind === 'chat' ? senderTabId : null;
   const { task, mode } = message;
   const conversationKey = copilotString(message.conversationKey);
   if (tabId !== null && !conversationKey) return copilotFailure('invalid_request', '当前会话尚未就绪。');
@@ -2122,45 +2132,58 @@ async function startCopilotTask(message, tabId) {
   const requestId = createBindingToken();
   activeCopilotTasks.set(scopeKey, {
     context, scopeKey, requestId, task, mode, conversationKey, tabId, agentId, selectionWarning,
+    notifyTabIds: tabId === null ? new Set(senderTabId !== null ? [senderTabId] : []) : null,
     jobId: context.jobId, queuedAt: Date.now(), progress: { stage: 'queued' },
   });
   return { ok: true, started: true, requestId, scopeKey };
 }
 
-function cancelRequestedCopilotTask(message, tabId) {
+function cancelRequestedCopilotTask(message, senderTabId, senderKind) {
+  const tabId = senderKind === 'chat' ? senderTabId : null;
+  const jobOnly = senderKind === 'job';
   const requestId = copilotString(message.requestId);
   const scopePrefix = tabId === null ? 'dashboard:' : `chat:${tabId}:`;
   const explicitScope = copilotString(message.scopeKey) || copilotString(message.requestKey);
-  if (explicitScope && !explicitScope.startsWith(scopePrefix)) {
+  const jobId = copilotString(message.jobId);
+  const kind = jobOnly ? 'match' : copilotString(message.task);
+  const jobScope = tabId === null && jobId && kind ? `dashboard:${jobId}:${kind}` : '';
+  if (explicitScope && (!explicitScope.startsWith(scopePrefix) ||
+      (jobOnly && (!explicitScope.endsWith(':match') || (jobScope && explicitScope !== jobScope))))) {
     return { ok: true, cancelled: false };
   }
-  const scopeKey = explicitScope
-    || (tabId !== null && copilotString(message.conversationKey) ? `chat:${tabId}:${copilotString(message.conversationKey)}` : '')
-    || (tabId === null && copilotString(message.jobId) && copilotString(message.task) ? `dashboard:${copilotString(message.jobId)}:${copilotString(message.task)}` : '');
+  const conversationKey = copilotString(message.conversationKey);
+  const scopeKey = explicitScope || jobScope || (tabId !== null && conversationKey ? `${scopePrefix}${conversationKey}` : '');
 
   const preparation = scopeKey ? copilotScopeGen.get(scopeKey) : null;
   if (preparation) preparation.generation++;
+  const canCancel = task => task.tabId === tabId && (!jobOnly || task.task === 'match') &&
+    (!requestId || task.requestId === requestId);
   let task = scopeKey ? activeCopilotTasks.get(scopeKey) : null;
-  if (!task && requestId) {
+  if (!task && requestId && (!jobOnly || !scopeKey)) {
     for (const candidate of activeCopilotTasks.values()) {
-      if (candidate.tabId === tabId && candidate.requestId === requestId) {
+      if (canCancel(candidate)) {
         task = candidate;
         break;
       }
     }
   }
-  if (task && task.tabId === tabId && (!requestId || task.requestId === requestId)) {
+  if (task && canCancel(task)) {
     cancelCopilotTask(task);
     return { ok: true, cancelled: true };
   }
   return { ok: true, cancelled: Boolean(preparation) };
 }
 
-function getActiveCopilotTasks(message, tabId) {
+function getActiveCopilotTasks(message, senderTabId, senderKind) {
+  const tabId = senderKind === 'chat' ? senderTabId : null;
   const jobId = copilotString(message.jobId);
   const tasks = [];
   for (const task of activeCopilotTasks.values()) {
     if (task.tabId !== tabId || (jobId && task.jobId !== jobId)) continue;
+    if (senderKind === 'job') {
+      if (task.task !== 'match') continue;
+      if (senderTabId !== null) task.notifyTabIds.add(senderTabId);
+    }
     const { scopeKey, requestId, jobId: id, task: kind, mode, conversationKey, agentId, queuedAt, startedAt, progress } = task;
     tasks.push({ scopeKey, requestId, jobId: id, task: kind, mode, conversationKey, agentId, queuedAt, startedAt, ...progress });
   }
@@ -2203,20 +2226,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!jobMessage && !copilotMessage) return;
 
   const trusted = isTrustedExtensionPageSender(sender);
-  if (!trusted && !isBossTabSender(sender, jobMessage ? bossJobRoute : bossChatRoute)) {
+  const senderKind = trusted ? 'trusted'
+    : !jobMessage && isBossTabSender(sender, bossChatRoute) ? 'chat'
+    : isBossTabSender(sender, bossJobRoute) ? 'job' : null;
+  if (!senderKind) {
     sendResponse({ ok: false, error: 'forbidden_sender' });
     return;
   }
-  const tabId = trusted ? null : sender.tab.id;
-  if (tabId !== null && type === 'copilot:buildManualPrompt') {
-    sendResponse(copilotFailure('open_dashboard_manual',
-      '为保护简历隐私，请前往新岗看板使用手动模式复制提示词，或直接在此粘贴纯文本开场白草稿。'));
+  const senderTabId = trusted ? null : sender.tab.id;
+  if (!trusted && type === 'copilot:buildManualPrompt') {
+    const failure = copilotFailure('open_dashboard_manual', senderKind === 'chat'
+      ? '为保护简历隐私，请前往新岗看板使用手动模式复制提示词，或直接在此粘贴纯文本开场白草稿。'
+      : '为保护简历隐私，请前往新岗看板使用手动模式复制提示词。');
+    sendResponse(senderKind === 'job' ? { ...failure, error: 'forbidden_sender' } : failure);
     return;
   }
-  if (tabId !== null && (type === 'copilot:run' || type === 'copilot:applyManual') &&
+  if (senderKind === 'chat' && (type === 'copilot:run' || type === 'copilot:applyManual') &&
       (message.task !== 'greeting' || message.mode !== 'resume_jd')) {
     sendResponse({ ok: false, error: 'forbidden_sender' });
     return;
+  }
+  if (copilotMessage && senderKind === 'job') {
+    const { task, mode } = message;
+    const run = type === 'copilot:run';
+    if (!bossJobCopilotTypes.has(type) || ((run || task !== undefined) && task !== 'match') ||
+        (run && ((mode !== 'resume_jd' && mode !== 'jd_only') || !copilotString(message.jobId)))) {
+      sendResponse({ ok: false, error: 'forbidden_sender' });
+      return;
+    }
   }
 
   let result;
@@ -2227,7 +2264,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
     const op = message.op && typeof message.op === 'object' ? message.op : message;
-    if (tabId !== null && (Object.hasOwn(op, 'setAiSlot') || Object.hasOwn(op, 'appendMemoSection'))) {
+    if (!trusted && (Object.hasOwn(op, 'setAiSlot') || Object.hasOwn(op, 'appendMemoSection'))) {
       sendResponse({ ok: false, error: 'forbidden_sender' });
       return;
     }
@@ -2236,10 +2273,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     switch (type) {
       case 'copilot:detectAgents': result = detectCopilotAgents(); break;
       case 'copilot:saveSettings': result = saveCopilotSettings(message.patch || message.settings || message); break;
-      case 'copilot:getChatContext': result = getCopilotChatContext(message, tabId); break;
-      case 'copilot:run': result = startCopilotTask(message, tabId); break;
-      case 'copilot:cancel': sendResponse(cancelRequestedCopilotTask(message, tabId)); return;
-      case 'copilot:getActive': sendResponse(getActiveCopilotTasks(message, tabId)); return;
+      case 'copilot:getChatContext': result = getCopilotChatContext(message, senderTabId); break;
+      case 'copilot:run': result = startCopilotTask(message, senderTabId, senderKind); break;
+      case 'copilot:cancel': sendResponse(cancelRequestedCopilotTask(message, senderTabId, senderKind)); return;
+      case 'copilot:getActive': sendResponse(getActiveCopilotTasks(message, senderTabId, senderKind)); return;
       case 'copilot:buildManualPrompt': result = buildManualCopilotPrompt(message); break;
       case 'copilot:applyManual': result = applyManualCopilotInput(message); break;
       default: return;

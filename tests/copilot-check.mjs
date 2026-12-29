@@ -413,7 +413,8 @@ function contentSender(tabId, route) {
 }
 const CHAT = contentSender(7, '/web/geek/chat');
 const RESUME_TAB = contentSender(8, '/web/geek/resume');
-const JOB_TAB = contentSender(9, '/job_detail/test_job.html');
+const JOB_TAB = contentSender(9, `/job_detail/${JOB_ID}.html`);
+const JOB_LIST_TAB = contentSender(10, '/web/geek/jobs');
 
 function createWorker(t, initial = {}) {
   const store = structuredClone({ [core.VAULT_META_KEY]: VAULT_META, ...initial });
@@ -628,6 +629,157 @@ test('chat sender may generate resume greetings only; resume content-script exce
   assert.equal(status.meta.permissionState, 'granted');
 });
 
+for (const sender of [JOB_LIST_TAB, JOB_TAB]) {
+  test(`inline match runs, reports progress, persists, and cancels on ${sender.url}`, async t => {
+    const worker = createWorker(t, { [JOB_KEY]: job(), [core.RESUME_HISTORY_KEY]: [RESUME] });
+    const settings = { preferredAgent: 'claude', defaultResumeId: RESUME.id };
+    const saved = await worker.send({ type: 'copilot:saveSettings', patch: settings }, sender);
+    assert.equal(saved.ok, true);
+    assert.deepEqual(worker.store[core.COPILOT_SETTINGS_KEY], settings);
+
+    const detected = await worker.send({ type: 'copilot:detectAgents' }, sender);
+    assert.equal(detected.ok, true);
+    assert.equal(detected.hostVersion, HOST_VERSION);
+    assert.deepEqual(detected.settings, settings);
+    assert.deepEqual(detected.resumes.map(({ id }) => id), [RESUME.id]);
+    assert.equal(Object.hasOwn(detected.resumes[0], 'data'), false);
+
+    const match = { type: 'copilot:run', jobId: JOB_ID, task: 'match' };
+    const getActive = { type: 'copilot:getActive', jobId: JOB_ID };
+    const scopeKey = `dashboard:${JOB_ID}:match`;
+    for (const [mode, data] of [['resume_jd', MATCH], ['jd_only', MATCH_JD]]) {
+      const start = await worker.send({ ...match, mode }, sender);
+      assert.equal(start.started, true, mode);
+      assert.equal(start.scopeKey, scopeKey);
+      const { requestId } = start;
+      await setImmediate();
+      const port = worker.ports.at(-1);
+      const native = port.sent.find(message => message.type === 'copilot:run');
+      assert.equal(native.requestId, requestId);
+      assert.equal(native.mode, mode);
+      assert.equal(native.agentId, settings.preferredAgent);
+      assert.equal(Boolean(native.resumeContext), mode === 'resume_jd');
+
+      port.emit({ type: 'copilot:progress', requestId, stage: 'running', attempt: 1 });
+      const active = await worker.send(getActive, sender);
+      assert.equal(active.ok, true);
+      assert.deepEqual(active.tasks.map(task => [task.requestId, task.scopeKey, task.mode, task.stage]),
+        [[requestId, scopeKey, mode, 'running']]);
+      const progress = worker.tabMessages.find(({ message }) =>
+        message.type === 'copilot:progress' && message.requestId === requestId && message.stage === 'running');
+      assert.equal(progress?.tabId, sender.tab.id);
+      assert.equal(progress.message.scopeKey, scopeKey);
+      assert.equal(progress.message.attempt, 1);
+
+      port.emit({ type: 'copilot:result', requestId, ok: true, data });
+      await setImmediate();
+      const done = worker.tabMessages.find(({ message }) => message.type === 'copilot:done' && message.requestId === requestId);
+      assert.equal(done?.tabId, sender.tab.id);
+      assert.equal(done.message.ok, true, done.message.message);
+      assert.equal(done.message.jobId, JOB_ID);
+      assert.equal(done.message.scopeKey, scopeKey);
+      const stored = worker.store[JOB_KEY].ai.match;
+      assert.equal(stored.mode, mode);
+      assert.equal(stored.summary, data.summary);
+      assert.equal(stored.resumeId, mode === 'resume_jd' ? RESUME.id : '');
+      assert.deepEqual(done.message.record.ai.match, stored);
+      assert.equal(worker.broadcasts.some(message => message.type === 'copilot:done' && message.requestId === requestId && message.ok), true);
+      assert.deepEqual((await worker.send(getActive, sender)).tasks, []);
+    }
+
+    const stored = worker.store[JOB_KEY].ai.match;
+    const { started, requestId } = await worker.send({ ...match, mode: 'jd_only' }, sender);
+    assert.equal(started, true);
+    await setImmediate();
+    const port = worker.ports.at(-1);
+    const stopped = await worker.send({ type: 'copilot:cancel', jobId: JOB_ID, task: 'match', scopeKey, requestId }, sender);
+    assert.equal(stopped.cancelled, true);
+    assert.deepEqual(port.sent.at(-1), { type: 'cancel', requestId });
+    assert.deepEqual((await worker.send(getActive, sender)).tasks, []);
+
+    port.emit({ type: 'copilot:result', requestId, ok: true, data: { ...MATCH_JD, summary: '停止后晚到的诊断' } });
+    await setImmediate();
+    const outcomes = worker.tabMessages.filter(({ message }) => message.type === 'copilot:done' && message.requestId === requestId);
+    assert.deepEqual(outcomes.map(({ tabId, message }) => [tabId, message.ok, message.code]),
+      [[sender.tab.id, false, 'cancelled']]);
+    assert.deepEqual(worker.store[JOB_KEY].ai.match, stored);
+  });
+
+  test(`inline match rejects chat, manual, and jobless operations on ${sender.url}`, async t => {
+    const source = job();
+    const worker = createWorker(t, { [JOB_KEY]: source, [core.RESUME_HISTORY_KEY]: [RESUME] });
+    const context = { jobId: JOB_ID, conversationKey: '会话甲', task: 'match', mode: 'jd_only' };
+    const forbidden = [
+      ...VALID_CASES.filter(([task]) => task !== 'match').map(([task, mode]) =>
+        ({ ...context, type: 'copilot:run', task, mode })),
+      { type: 'copilot:run', task: 'match', mode: 'jd_only' },
+      { ...context, type: 'copilot:run', jobId: '' },
+      { ...context, type: 'copilot:run', jobId: '  ' },
+      { ...context, type: 'copilot:getChatContext', company: source.company, title: source.title },
+    ];
+    for (const request of forbidden) {
+      const result = await worker.send(request, sender);
+      const label = JSON.stringify(request);
+      assert.equal(result?.ok, false, label);
+      assert.equal(result.error ?? result.code, 'forbidden_sender', label);
+    }
+    for (const request of [
+      { ...context, type: 'copilot:buildManualPrompt' },
+      { ...context, type: 'copilot:applyManual', rawText: JSON.stringify(MATCH_JD) },
+      { ...context, type: 'copilot:applyManual', task: 'greeting', mode: 'resume_jd', rawText: JSON.stringify(GREETING) },
+    ]) {
+      const result = await worker.send(request, sender);
+      const label = `${request.type}/${request.task}`;
+      assert.equal(result?.ok, false, label);
+      assert.ok(['forbidden_sender', 'open_dashboard_manual'].includes(result.error ?? result.code), label);
+    }
+    assert.equal(worker.ports.length, 0);
+    assert.deepEqual(worker.store[JOB_KEY], source);
+  });
+}
+
+test('dashboard and inline match supersede one another in the same job scope', async t => {
+  const worker = createWorker(t, { [JOB_KEY]: job() });
+  const dashboard = { id: EXTENSION_ID, url: DASHBOARD_URL, tab: { id: 11, url: DASHBOARD_URL } };
+  const request = { type: 'copilot:run', jobId: JOB_ID, task: 'match', mode: 'jd_only' };
+  const start = async sender => {
+    const result = await worker.send(request, sender);
+    assert.equal(result.started, true);
+    assert.equal(result.scopeKey, `dashboard:${JOB_ID}:match`);
+    await setImmediate();
+    const port = worker.ports.at(-1);
+    assert.ok(port.sent.some(message => message.type === 'copilot:run' && message.requestId === result.requestId));
+    return { requestId: result.requestId, port };
+  };
+
+  const first = await start(dashboard);
+  const inline = await start(JOB_LIST_TAB);
+  const last = await start(dashboard);
+  for (const run of [first, inline]) {
+    assert.deepEqual(run.port.sent.at(-1), { type: 'cancel', requestId: run.requestId });
+    run.port.emit({
+      type: 'copilot:result', requestId: run.requestId, ok: true,
+      data: { ...MATCH_JD, summary: '已被替换的诊断' },
+    });
+  }
+  await setImmediate();
+  assert.equal(worker.store[JOB_KEY].ai?.match, undefined);
+  last.port.emit({ type: 'copilot:result', requestId: last.requestId, ok: true, data: MATCH_JD });
+  await setImmediate();
+
+  const outcomes = messages => messages.filter(message => message.type === 'copilot:done')
+    .map(({ requestId, ok, code }) => [requestId, ok, code]);
+  assert.deepEqual(outcomes(worker.broadcasts), [
+    [first.requestId, false, 'cancelled'],
+    [inline.requestId, false, 'cancelled'],
+    [last.requestId, true, ''],
+  ]);
+  const inlineMessages = worker.tabMessages.filter(({ message }) => message.requestId === inline.requestId);
+  assert.ok(inlineMessages.every(({ tabId }) => tabId === JOB_LIST_TAB.tab.id));
+  assert.deepEqual(outcomes(inlineMessages.map(({ message }) => message)), [[inline.requestId, false, 'cancelled']]);
+  assert.equal(worker.store[JOB_KEY].ai.match.summary, MATCH_JD.summary);
+});
+
 test('review regressions: dashboard annotations persist, OpenCode IDs survive normalization, empty personalized match rejected', async t => {
   const emptyMatch = schema.validateCopilotOutput('match', 'resume_jd', {
     verdict: 'stretch', summary: '仅摘要无证据和缺口。', highlights: [], gaps: [], risks: [],
@@ -702,6 +854,12 @@ test('final review regressions: native normalized revalidation, ID annotation op
   assert.equal(chatCtx.preferredDefaultResumeId, 'deleted-resume-id');
   assert.equal(chatCtx.defaultResumeMissing, true);
   assert.equal(chatCtx.defaultResumeId, RESUME.id);
+});
+
+test('records inline match uses neither innerHTML nor select markup', () => {
+  const records = readSource('records.js');
+  assert.doesNotMatch(records, /\binnerHTML\b/);
+  assert.doesNotMatch(records, /<\s*select\b/i);
 });
 
 test('chat and dashboard preserve manual-send and safe-rendering redlines', () => {

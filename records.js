@@ -5,10 +5,12 @@
 
   const {
     jobId, normalizeCompanyName, JOB_STAGES, jobStageLabel, normalizeAnnotation,
-    normalizeJobRecord, computeJdFingerprint, jobMarkdownFilename, renderJobMarkdown, RESUME_HISTORY_KEY,
+    normalizeJobRecord, computeJdFingerprint, jobMarkdownFilename, renderJobMarkdown,
+    formatDateTime, RESUME_HISTORY_KEY, COPILOT_SETTINGS_KEY = 'copilotSettings', normalizeCopilotSettings,
   } = globalThis.JobCore;
   const storage = chrome.storage.local;
   const VAULT_META_KEY = globalThis.JobCore?.VAULT_META_KEY || 'newgang:vaultMeta';
+  const RESUME_PAGE_URL = 'https://www.zhipin.com/web/geek/resume';
   const isVaultReady = meta => typeof globalThis.JobCore?.isVaultReady === 'function'
     ? globalThis.JobCore.isVaultReady(meta)
     : Boolean(meta && meta.permissionState === 'granted' && String(meta.dirName || '').trim());
@@ -43,12 +45,23 @@
   const aiVerdicts = {
     strong: ['强匹配', 'is-ai-strong'],
     stretch: ['可冲刺', 'is-ai-stretch'],
-    caution: ['谨慎', 'is-ai-caution'],
+    caution: ['谨慎投递', 'is-ai-caution'],
     jd_only: ['仅JD拆解', 'is-ai-jdonly'],
+  };
+  const COPILOT_STAGE_LABELS = {
+    queued: '正在排队等待本地 Agent',
+    starting: '正在启动本地 Agent',
+    running: '本地 Agent 正在分析',
+    validating: '正在校验结构化输出',
+    repairing: '正在自动修正格式',
   };
 
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
+    @keyframes bossJobHelperAiPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.42; transform: scale(0.8); }
+    }
     .boss-job-helper-record-bar, .boss-job-helper-record-popover, .boss-job-helper-history-badge {
       --record-white: #FFFFFF; --record-paper: #FAF7F2; --record-rule: #E6DFD3;
       --record-ink: #1B1917; --record-accent: #C63F1B; --record-muted: #665C53;
@@ -66,7 +79,7 @@
     .boss-job-helper-record-brand::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--record-accent); }
     .boss-job-helper-record-pills { gap: 4px; }
     .boss-job-helper-record-pills:not(:has(> :not([hidden]))) { display: none; }
-    .boss-job-helper-record-toggle { margin-inline-start: auto; }
+    .boss-job-helper-record-divider { width: 1px; height: 16px; background: var(--record-rule); flex: none; margin: 0 2px; }
     .boss-job-helper-record-bar :is(button, input, textarea), .boss-job-helper-record-popover :is(button, input:not([type=radio])),
     .boss-job-helper-history-badge { border: 1px solid var(--record-rule); border-radius: 8px; font: inherit;
       font-size: 13px; line-height: 1.5; color: var(--record-ink); background: var(--record-white); }
@@ -74,17 +87,71 @@
       min-height: 28px; padding: 3px 8px; cursor: pointer; }
     .boss-job-helper-record-row > button { display: inline-flex; align-items: center; gap: 4px; }
     .boss-job-helper-record-row > button svg { flex: none; opacity: 0.72; }
+    .boss-job-helper-record-row > .boss-job-helper-record-toggle,
+    .boss-job-helper-record-row > .boss-job-helper-record-dashboard { color: var(--record-muted); }
+    .boss-job-helper-record-row > .boss-job-helper-record-toggle:enabled:hover,
+    .boss-job-helper-record-row > .boss-job-helper-record-dashboard:enabled:hover { color: var(--record-ink); }
     .boss-job-helper-record-bar .boss-job-helper-record-ai {
-      border-radius: 999px; font-size: 12px; white-space: nowrap;
-      color: var(--record-ai-ink, var(--record-muted));
-      background: color-mix(in srgb, var(--record-ai-ink, var(--record-white)) 7%, var(--record-white));
+      margin-inline-start: auto;
+      display: inline-flex; align-items: center; gap: 5px;
+      min-height: 30px; padding: 3px 12px;
+      border-radius: 999px; font-size: 12.5px; font-weight: 600; line-height: 1.3;
+      white-space: nowrap; font-variant-numeric: tabular-nums;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
     }
-    .boss-job-helper-record-ai.is-ai-strong { --record-ai-ink: #2E6547; }
-    .boss-job-helper-record-ai.is-ai-stretch { --record-ai-ink: #805706; }
-    .boss-job-helper-record-ai.is-ai-caution { --record-ai-ink: #9C361C; }
-    .boss-job-helper-record-ai.is-ai-jdonly { --record-ai-ink: #475B71; }
-    .boss-job-helper-record-ai.is-ai-stale::after {
-      content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: #A36A08;
+    .boss-job-helper-record-bar .boss-job-helper-record-ai svg { opacity: 1; flex: none; }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle {
+      background: #C63F1B; border-color: #C63F1B; color: #FFFFFF;
+      box-shadow: 0 2px 6px rgba(198, 63, 27, 0.22);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle:enabled:hover {
+      background: #B43615; border-color: #B43615;
+      box-shadow: 0 3px 9px rgba(198, 63, 27, 0.28);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle[aria-expanded="true"] {
+      background: #A93212; border-color: #A93212;
+      box-shadow: 0 0 0 2px rgba(198, 63, 27, 0.18);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-running {
+      background: #FFF4EE; border-color: #C63F1B; color: #C63F1B;
+      box-shadow: 0 1px 4px rgba(198, 63, 27, 0.12);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-running:enabled:hover {
+      background: #FDEAE0; border-color: #C63F1B;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-strong {
+      background: #EDF7F1; border-color: #B7DEC5; color: #2A6B45;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-strong:enabled:hover {
+      background: #E2F2E8; border-color: #8FC9A5;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-stretch {
+      background: #FDF4E3; border-color: #EAD09E; color: #9A5B06;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-stretch:enabled:hover {
+      background: #FAEAD0; border-color: #DFB974;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-caution {
+      background: #FDEEE9; border-color: #F0B8A7; color: #C63F1B;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-caution:enabled:hover {
+      background: #FBE2DA; border-color: #E59B85;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-jdonly {
+      background: #F3EFE9; border-color: #DDD4C8; color: #574E46;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-jdonly:enabled:hover {
+      background: #EAE4DB; border-color: #C8BCB0;
+    }
+    .boss-job-helper-ai-pulse {
+      width: 6px; height: 6px; border-radius: 50%; background: #C63F1B; flex: none;
+      animation: bossJobHelperAiPulse 1.2s ease-in-out infinite;
+    }
+    .boss-job-helper-ai-btn-stale {
+      font-size: 11px; font-weight: 600; opacity: 0.88;
+    }
+    .boss-job-helper-ai-btn-chevron {
+      font-size: 11px; opacity: 0.85;
     }
     .boss-job-helper-stage-pills {
       display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin;
@@ -107,10 +174,217 @@
     .boss-job-helper-record-bar :disabled, .boss-job-helper-record-popover :disabled { opacity: .55; cursor: default; }
     .boss-job-helper-record-bar .boss-job-helper-record-primary, .boss-job-helper-record-popover .boss-job-helper-record-primary {
       background: var(--record-accent); border-color: var(--record-accent); color: var(--record-white); font-weight: 600; }
+    .boss-job-helper-record-bar .boss-job-helper-record-primary:enabled:hover {
+      background: #B43615; border-color: #B43615; }
     .boss-job-helper-record-bar .boss-job-helper-record-delete { color: var(--record-accent); }
     .boss-job-helper-record-pill { border: 1px solid var(--record-rule); border-radius: 999px; padding: 0 7px;
       background: var(--record-white); color: var(--record-muted); font-size: 12px; white-space: nowrap; }
     .boss-job-helper-record-drawer { display: grid; gap: 12px; border-top: 1px solid var(--record-rule); padding: 12px; }
+    .boss-job-helper-ai-drawer {
+      display: flex; flex-direction: column; gap: 11px;
+      border-top: 1px solid var(--record-rule);
+      padding: 12px 14px 14px;
+      background: var(--record-paper);
+      border-bottom-left-radius: 10px; border-bottom-right-radius: 10px;
+    }
+    .boss-job-helper-ai-controls {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px 10px; flex-wrap: wrap;
+    }
+    .boss-job-helper-ai-pickers, .boss-job-helper-ai-actions {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
+    }
+    .boss-job-helper-ai-actions { margin-inline-start: auto; }
+    .boss-job-helper-ai-picker-wrap { position: relative; display: inline-flex; align-items: center; }
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      max-width: 210px; min-height: 28px; padding: 3px 10px;
+      border-radius: 999px; border: 1px solid #D5CBB9;
+      background: var(--record-white); color: var(--record-ink);
+      font-size: 12px; line-height: 1.3;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn:enabled:hover {
+      border-color: var(--record-muted); background: #FCFBF9;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn[aria-expanded="true"] {
+      border-color: var(--record-accent); box-shadow: 0 0 0 2px rgba(198, 63, 27, 0.12);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-empty {
+      border-style: dashed; color: var(--record-muted);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-warn {
+      background: #FDF4E3; border-color: #EAD09E; color: #9A5B06;
+    }
+    .boss-job-helper-ai-picker-label { font-size: 11px; font-weight: 600; color: var(--record-muted); flex: none; }
+    .boss-job-helper-ai-picker-value {
+      min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;
+    }
+    .boss-job-helper-ai-picker-chevron { flex: none; font-size: 10px; opacity: 0.72; }
+    .boss-job-helper-ai-menu {
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 2147483640;
+      width: 268px; max-width: min(310px, calc(100vw - 32px)); max-height: 264px;
+      overflow-y: auto; overscroll-behavior: contain;
+      padding: 6px; background: var(--record-white);
+      border: 1px solid #D5CBB9; border-radius: 11px;
+      box-shadow: 0 4px 12px rgba(27,25,23,0.08), 0 14px 30px rgba(27,25,23,0.12);
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-menu-item {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      min-height: 30px; padding: 6px 9px; border: 0; border-radius: 8px;
+      background: transparent; color: var(--record-ink); text-align: left;
+      font-size: 12.5px; line-height: 1.35;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-menu-item:enabled:hover {
+      background: #F2EDE4; border-color: transparent;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-menu-item.is-selected {
+      background: #FDEEE9;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-menu-item.is-action {
+      font-weight: 600; color: var(--record-accent); font-size: 12px;
+    }
+    .boss-job-helper-ai-menu-main {
+      min-width: 0; display: flex; flex-direction: column; gap: 1px;
+    }
+    .boss-job-helper-ai-menu-title {
+      font-size: 12.5px; font-weight: 600; color: var(--record-ink);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .boss-job-helper-ai-menu-sub {
+      font-size: 11px; color: var(--record-muted); font-variant-numeric: tabular-nums;
+    }
+    .boss-job-helper-ai-menu-check { flex: none; font-size: 12px; font-weight: 700; color: var(--record-accent); }
+    .boss-job-helper-ai-menu-divider { height: 1px; background: var(--record-rule); margin: 4px; }
+    .boss-job-helper-ai-menu-empty { padding: 7px 9px; font-size: 12px; line-height: 1.5; color: var(--record-muted); }
+    .boss-job-helper-ai-menu-notice {
+      padding: 6px 8px; margin-bottom: 4px; border-radius: 7px;
+      background: #FDF4E3; border: 1px solid #EAD09E; color: #9A5B06;
+      font-size: 11.5px; line-height: 1.45; word-break: break-word;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-run-btn {
+      min-height: 28px; padding: 3px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-stop {
+      background: #FFF4EE; border-color: #C63F1B; color: #C63F1B;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-stop:enabled:hover {
+      background: #FDEAE0; border-color: #B43615;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-dashboard-btn {
+      min-height: 28px; padding: 3px 9px; border-radius: 8px; font-size: 12px;
+      color: var(--record-muted); background: var(--record-white); border-color: var(--record-rule); white-space: nowrap;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-dashboard-btn:enabled:hover {
+      color: var(--record-ink); border-color: var(--record-accent);
+    }
+    .boss-job-helper-ai-body { display: flex; flex-direction: column; gap: 10px; }
+    .boss-job-helper-ai-progress-card {
+      padding: 11px 13px; border-radius: 10px;
+      background: var(--record-white); border: 1px solid #F0B8A7; border-left: 3px solid var(--record-accent);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .boss-job-helper-ai-progress-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .boss-job-helper-ai-progress-head {
+      display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--record-accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .boss-job-helper-ai-progress-stage { font-size: 12px; color: var(--record-muted); }
+    .boss-job-helper-ai-progress-track {
+      width: 100%; height: 4px; border-radius: 999px; background: var(--record-rule); overflow: hidden;
+    }
+    .boss-job-helper-ai-progress-fill {
+      height: 100%; width: 16%; border-radius: 999px;
+      background: linear-gradient(90deg, #C63F1B 0%, #E06B47 100%);
+      transition: width 0.35s ease;
+    }
+    .boss-job-helper-ai-progress-note { margin: 0; font-size: 11.5px; color: var(--record-muted); }
+    .boss-job-helper-ai-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap;
+      padding: 8px 11px; border-radius: 9px; font-size: 12px; line-height: 1.5;
+    }
+    .boss-job-helper-ai-banner.is-stale {
+      background: #FDF4E3; border: 1px solid #EAD09E; color: #9A5B06;
+    }
+    .boss-job-helper-ai-banner.is-upgrade {
+      background: #EAF2FA; border: 1px solid #C5DAF0; color: #25588A;
+    }
+    .boss-job-helper-ai-banner.is-error {
+      background: #FDEEE9; border: 1px solid #F0B8A7; color: #A63115;
+    }
+    .boss-job-helper-ai-banner.is-muted {
+      background: #F3EFE9; border: 1px solid #DDD4C8; color: #574E46;
+    }
+    .boss-job-helper-ai-banner-text { flex: 1; min-width: 180px; font-weight: 500; }
+    .boss-job-helper-ai-banner-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .boss-job-helper-record-bar .boss-job-helper-ai-mini-btn {
+      min-height: 25px; padding: 2px 9px; border-radius: 7px; font-size: 12px; font-weight: 600; white-space: nowrap;
+    }
+    .boss-job-helper-ai-notice-card {
+      padding: 13px 14px; border-radius: 10px;
+      background: var(--record-white); border: 1px solid var(--record-rule);
+      display: flex; flex-direction: column; align-items: flex-start; gap: 7px;
+    }
+    .boss-job-helper-ai-notice-card.is-warn {
+      background: #FFFDF8; border-color: #EAD09E;
+    }
+    .boss-job-helper-ai-notice-title { font-size: 13px; font-weight: 700; color: var(--record-ink); }
+    .boss-job-helper-ai-notice-desc { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--record-muted); }
+    .boss-job-helper-ai-notice-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+    .boss-job-helper-ai-result { display: flex; flex-direction: column; gap: 11px; }
+    .boss-job-helper-ai-hero {
+      padding: 12px 14px; border-radius: 10px;
+      background: var(--record-white); border: 1px solid var(--record-rule);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .boss-job-helper-ai-hero-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .boss-job-helper-ai-verdict-pill {
+      display: inline-flex; align-items: center; padding: 2px 10px;
+      border-radius: 999px; border: 1px solid transparent;
+      font-size: 12px; font-weight: 700; line-height: 1.35;
+    }
+    .boss-job-helper-ai-verdict-pill.is-ai-strong { background: #EDF7F1; border-color: #B7DEC5; color: #2A6B45; }
+    .boss-job-helper-ai-verdict-pill.is-ai-stretch { background: #FDF4E3; border-color: #EAD09E; color: #9A5B06; }
+    .boss-job-helper-ai-verdict-pill.is-ai-caution { background: #FDEEE9; border-color: #F0B8A7; color: #C63F1B; }
+    .boss-job-helper-ai-verdict-pill.is-ai-jdonly { background: #F3EFE9; border-color: #DDD4C8; color: #574E46; }
+    .boss-job-helper-ai-mode-tag { font-size: 11.5px; color: var(--record-muted); font-weight: 500; }
+    .boss-job-helper-ai-summary { margin: 0; font-size: 13px; line-height: 1.62; color: var(--record-ink); }
+    .boss-job-helper-ai-block { display: flex; flex-direction: column; gap: 6px; }
+    .boss-job-helper-ai-block-title {
+      margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--record-muted);
+    }
+    .boss-job-helper-ai-pair-list { display: flex; flex-direction: column; gap: 7px; }
+    .boss-job-helper-ai-pair-card {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 12px;
+      padding: 10px 12px; border-radius: 9px;
+      background: var(--record-white); border: 1px solid var(--record-rule); border-left-width: 3px;
+    }
+    .boss-job-helper-ai-pair-card.is-evidence { border-left-color: #2A6B45; }
+    .boss-job-helper-ai-pair-card.is-gap { border-left-color: #9A5B06; }
+    .boss-job-helper-ai-pair-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .boss-job-helper-ai-pair-label {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.02em; color: var(--record-muted);
+    }
+    .boss-job-helper-ai-pair-label.is-ok { color: #2A6B45; }
+    .boss-job-helper-ai-pair-label.is-warn { color: #9A5B06; }
+    .boss-job-helper-ai-pair-text { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--record-ink); word-break: break-word; }
+    .boss-job-helper-ai-bullet-list, .boss-job-helper-ai-risk-list {
+      margin: 0; padding: 9px 13px 9px 26px; border-radius: 9px;
+      background: var(--record-white); border: 1px solid var(--record-rule);
+      display: flex; flex-direction: column; gap: 5px;
+      font-size: 12.5px; line-height: 1.55; color: var(--record-ink);
+    }
+    .boss-job-helper-ai-risk-list {
+      background: #FFF9F7; border-color: #F0B8A7;
+    }
+    .boss-job-helper-ai-risk-list li::marker { color: var(--record-accent); }
+    .boss-job-helper-ai-footer {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
+      padding-top: 7px; border-top: 1px solid var(--record-rule);
+      font-size: 11.5px; color: var(--record-muted); font-variant-numeric: tabular-nums;
+    }
     .boss-job-helper-record-bar [hidden] { display: none !important; }
     .boss-job-helper-record-field { display: grid; gap: 4px; min-width: 0; font-weight: 600; }
     .boss-job-helper-record-field :is(input, textarea) { display: block; min-width: 0; width: 100%; padding: 6px 8px;
@@ -152,6 +426,25 @@
   const companyIndex = new Map();
   const badges = new Map();
   const pending = new Set();
+  const activeRuns = new Map();
+  const aiErrors = new Map();
+  const openAiDrawerJobIds = new Set();
+  const cancelledRunTokens = new Set();
+  const aiContext = {
+    agents: [],
+    agentsLoaded: false,
+    detecting: false,
+    bridgeAvailable: true,
+    hostVersion: '',
+    hostOutdated: false,
+    resumes: [],
+    settings: { defaultResumeId: '', preferredAgent: '' },
+    selectedAgentId: '',
+    version: 0,
+  };
+  let aiTickTimer = null;
+  let aiRunGeneration = 0;
+  let detectAgentsPromise = null;
   let vaultReady = false;
   let vaultMetaChanged = false;
   let session;
@@ -194,6 +487,367 @@
     path.setAttribute('d', line);
     icon.append(path);
     return icon;
+  }
+
+  function sparkleIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns, 'svg');
+    icon.setAttribute('width', '13');
+    icon.setAttribute('height', '13');
+    icon.setAttribute('viewBox', '0 0 16 16');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('fill', 'currentColor');
+    const main = document.createElementNS(ns, 'path');
+    main.setAttribute('d', 'M7.2 1.6L8.75 6.05L13.2 7.6L8.75 9.15L7.2 13.6L5.65 9.15L1.2 7.6L5.65 6.05Z');
+    const accent = document.createElementNS(ns, 'path');
+    accent.setAttribute('d', 'M12.6 1.8L13.1 3.3L14.6 3.8L13.1 4.3L12.6 5.8L12.1 4.3L10.6 3.8L12.1 3.3Z');
+    accent.setAttribute('opacity', '0.82');
+    icon.append(main, accent);
+    return icon;
+  }
+
+  async function sendRuntimeMessage(payload) {
+    try {
+      return await chrome.runtime.sendMessage(payload);
+    } catch {
+      return null;
+    }
+  }
+
+  function safeCopilotSettings(raw) {
+    if (typeof normalizeCopilotSettings === 'function') return normalizeCopilotSettings(raw);
+    return {
+      defaultResumeId: typeof raw?.defaultResumeId === 'string' ? raw.defaultResumeId.trim() : '',
+      preferredAgent: typeof raw?.preferredAgent === 'string' ? raw.preferredAgent.trim() : '',
+    };
+  }
+
+  function isHostVersionOutdated(version) {
+    const text = String(version || '').trim();
+    if (!text) return false;
+    const match = /^(\d+)\.(\d+)(?:\.|$)/.exec(text);
+    if (!match) return false;
+    const major = Number(match[1]);
+    const minor = Number(match[2]);
+    return major < 2 || (major === 2 && minor < 1);
+  }
+
+  function sanitizeResumeMeta(record) {
+    if (!record || typeof record !== 'object' || typeof record.id !== 'string' || !record.id.trim()) return null;
+    const parsedAt = Number.isFinite(record.parsedAt) && record.parsedAt > 0 ? record.parsedAt : 0;
+    const updatedAt = Number.isFinite(record.updatedAt) && record.updatedAt > 0 ? record.updatedAt : parsedAt;
+    return {
+      id: record.id.trim(),
+      fileName: typeof record.fileName === 'string' ? record.fileName.trim() : '',
+      parsedAt,
+      updatedAt,
+      parsedByLabel: typeof record.parsedByLabel === 'string' ? record.parsedByLabel.trim() : '',
+    };
+  }
+
+  function applyCopilotResumes(list) {
+    const normalized = Array.isArray(list)
+      ? list.map(sanitizeResumeMeta).filter(Boolean).sort((a, b) => (b.updatedAt || b.parsedAt || 0) - (a.updatedAt || a.parsedAt || 0))
+      : [];
+    aiContext.resumes = normalized;
+    resumeUpdatedAtById.clear();
+    for (const resume of normalized) {
+      resumeUpdatedAtById.set(resume.id, resume.updatedAt || resume.parsedAt || 0);
+    }
+    aiContext.version++;
+  }
+
+  function applyCopilotSettings(raw) {
+    aiContext.settings = safeCopilotSettings(raw);
+    aiContext.version++;
+  }
+
+  function getSelectedResume() {
+    if (!aiContext.resumes.length) return null;
+    if (aiContext.settings.defaultResumeId) {
+      const exact = aiContext.resumes.find(item => item.id === aiContext.settings.defaultResumeId);
+      if (exact) return exact;
+    }
+    return aiContext.resumes[0];
+  }
+
+  function getAvailableAgents() {
+    return (Array.isArray(aiContext.agents) ? aiContext.agents : [])
+      .filter(agent => agent && agent.available !== false && typeof agent.id === 'string' && agent.id.trim());
+  }
+
+  function matchAgentPreference(agents, preferred) {
+    if (!preferred || !agents.length) return null;
+    const exact = agents.find(agent => agent.id === preferred);
+    if (exact) return exact;
+    if (preferred === 'opencode') return agents.find(agent => agent.id.startsWith('opencode')) || null;
+    return null;
+  }
+
+  function getSelectedAgent() {
+    const available = getAvailableAgents();
+    if (!available.length) return null;
+    return matchAgentPreference(available, aiContext.selectedAgentId)
+      || matchAgentPreference(available, aiContext.settings.preferredAgent)
+      || available[0];
+  }
+
+  function formatCopilotError(code, rawMessage) {
+    switch (code) {
+      case 'cancelled':
+        return '已停止本次诊断';
+      case 'host_outdated':
+        return '本地桥接版本过旧，请重跑安装命令更新桥接，或去看板使用手动模式。';
+      case 'quota_exceeded':
+        return '当前 Agent 额度已用尽或触发限流，可切换其他 Agent 或去看板使用手动模式。';
+      case 'auth_required':
+        return '当前 Agent 尚未登录或登录已失效，请先在终端登录，或切换其他 Agent / 手动模式。';
+      case 'timeout':
+        return '本地 Agent 响应超时，可重试、切换 Agent 或去看板使用手动模式。';
+      case 'binary_missing':
+        return '未找到所选 Agent 可执行文件，请重新检测或切换其他 Agent。';
+      case 'bridge_missing':
+        return '未检测到本地桥接服务，可去看板查看安装指引或使用手动模式。';
+      case 'no_resume':
+        return '尚无可用简历档案，请先导入简历 PDF，或选择仅分析 JD。';
+      case 'vault_not_ready':
+        return '请先在看板完成本地目录绑定后再使用 AI 诊断。';
+      default:
+        return rawMessage || 'AI 诊断失败，请重试或去看板使用手动模式。';
+    }
+  }
+
+  function formatElapsedSec(startedAt) {
+    return Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000));
+  }
+
+  function formatStageText(run) {
+    if (!run) return '';
+    const base = run.message || COPILOT_STAGE_LABELS[run.stage] || '本地 Agent 正在分析';
+    const attemptPart = run.attempt > 1 ? `（第 ${run.attempt}/${run.maxAttempts || 3} 次）` : '';
+    return `${base}${attemptPart}`;
+  }
+
+  function computeProgressPercent(run) {
+    if (!run) return 0;
+    if (run.stage === 'queued') return 10;
+    if (run.stage === 'starting') return 18;
+    if (run.stage === 'validating') return 90;
+    if (run.stage === 'repairing') return 78;
+    const sec = formatElapsedSec(run.startedAt);
+    return Math.min(86, Math.round(24 + 62 * (1 - Math.exp(-sec / 24))));
+  }
+
+  function formatShortTime(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    const full = typeof formatDateTime === 'function' ? formatDateTime(ts) : '';
+    return full ? full.slice(5) : '';
+  }
+
+  function openBossResumePage() {
+    window.open(RESUME_PAGE_URL, '_blank', 'noopener,noreferrer');
+  }
+
+  async function saveCopilotSettings(patch) {
+    const next = safeCopilotSettings({ ...aiContext.settings, ...patch });
+    aiContext.settings = next;
+    aiContext.version++;
+    schedule();
+    const res = await sendRuntimeMessage({
+      type: 'copilot:saveSettings',
+      patch: next,
+      defaultResumeId: next.defaultResumeId,
+      preferredAgent: next.preferredAgent,
+    });
+    if (res?.ok && (res.settings || res.copilotSettings)) {
+      applyCopilotSettings(res.settings || res.copilotSettings);
+      schedule();
+      return true;
+    }
+    return Boolean(res?.ok);
+  }
+
+  async function detectCopilotAgents(force = false) {
+    if (detectAgentsPromise && !force) return detectAgentsPromise;
+    aiContext.detecting = true;
+    aiContext.version++;
+    schedule();
+    const run = (async () => {
+      try {
+        const res = await sendRuntimeMessage({ type: 'copilot:detectAgents', force: Boolean(force) });
+        if (res) {
+          if (res.settings || res.copilotSettings) {
+            applyCopilotSettings(res.settings || res.copilotSettings);
+          }
+          if (Array.isArray(res.resumes)) {
+            applyCopilotResumes(res.resumes);
+          }
+          const hostVersion = String(res.hostVersion || res.bridgeVersion || '').trim();
+          aiContext.hostVersion = hostVersion;
+          const outdated = Boolean(res.hostOutdated || res.code === 'host_outdated' || isHostVersionOutdated(hostVersion));
+          aiContext.hostOutdated = outdated;
+          if (res.ok && !outdated) {
+            aiContext.bridgeAvailable = res.bridgeAvailable !== false;
+            aiContext.agents = Array.isArray(res.agents) ? res.agents : [];
+            const resolved = getSelectedAgent();
+            if (resolved) aiContext.selectedAgentId = resolved.id;
+          } else {
+            aiContext.bridgeAvailable = outdated;
+            aiContext.agents = [];
+          }
+        } else {
+          aiContext.bridgeAvailable = false;
+          aiContext.agents = [];
+        }
+      } finally {
+        if (detectAgentsPromise === run) detectAgentsPromise = null;
+        aiContext.agentsLoaded = true;
+        aiContext.detecting = false;
+        aiContext.version++;
+        schedule();
+      }
+      return aiContext;
+    })();
+    detectAgentsPromise = run;
+    return run;
+  }
+
+  function normalizeActiveRun(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.task && raw.task !== 'match') return null;
+    const id = String(raw.jobId || '').trim();
+    if (!id) return null;
+    const startedAt = Number.isFinite(raw.startedAt) && raw.startedAt > 0
+      ? raw.startedAt
+      : (Number.isFinite(raw.queuedAt) && raw.queuedAt > 0
+        ? raw.queuedAt
+        : (Number.isFinite(raw.elapsedMs) && raw.elapsedMs >= 0 ? Date.now() - raw.elapsedMs : Date.now()));
+    return {
+      jobId: id,
+      requestId: String(raw.requestId || '').trim(),
+      scopeKey: String(raw.scopeKey || raw.requestKey || `dashboard:${id}:match`).trim(),
+      mode: raw.mode || 'resume_jd',
+      agentId: String(raw.agentId || '').trim(),
+      stage: String(raw.stage || 'running'),
+      attempt: Number.isFinite(raw.attempt) && raw.attempt > 0 ? raw.attempt : 1,
+      maxAttempts: Number.isFinite(raw.maxAttempts) && raw.maxAttempts > 0 ? raw.maxAttempts : 3,
+      startedAt,
+      message: typeof raw.message === 'string' ? raw.message.trim() : '',
+      stopping: false,
+    };
+  }
+
+  async function syncActiveRuns(jobId = '') {
+    const active = session;
+    if (!active) return;
+    const payload = jobId ? { type: 'copilot:getActive', jobId } : { type: 'copilot:getActive' };
+    const res = await sendRuntimeMessage(payload);
+    if (session !== active || !res?.ok) return;
+    const rawTasks = Array.isArray(res.tasks)
+      ? res.tasks
+      : (Array.isArray(res.active) ? res.active : []);
+    const seen = new Set();
+    for (const raw of rawTasks) {
+      const entry = normalizeActiveRun(raw);
+      if (!entry) continue;
+      seen.add(entry.jobId);
+      const prev = activeRuns.get(entry.jobId);
+      activeRuns.set(entry.jobId, {
+        ...(prev || {}),
+        ...entry,
+        startedAt: prev?.startedAt || entry.startedAt,
+        stopping: Boolean(prev?.stopping),
+      });
+    }
+    if (jobId) {
+      const existing = activeRuns.get(jobId);
+      if (existing && !seen.has(jobId) && (existing.requestId || Date.now() - existing.startedAt > 2500)) {
+        activeRuns.delete(jobId);
+      }
+    }
+    syncAiTickTimer();
+    schedule();
+  }
+
+  function tickActiveAiRun() {
+    if (!session || activeRuns.size === 0) {
+      if (aiTickTimer) {
+        clearInterval(aiTickTimer);
+        aiTickTimer = null;
+      }
+      return;
+    }
+    if (!dossier) return;
+    const run = activeRuns.get(dossier.id);
+    if (!run) return;
+    const sec = formatElapsedSec(run.startedAt);
+    dossier.aiBtnLabel.textContent = `AI 诊断中 ${sec}s`;
+    if (dossier.aiProgressTitle?.isConnected) {
+      dossier.aiProgressTitle.textContent = `正在分析（${sec}s）…`;
+    }
+    if (dossier.aiProgressFill?.isConnected) {
+      dossier.aiProgressFill.style.width = `${computeProgressPercent(run)}%`;
+    }
+  }
+
+  function syncAiTickTimer() {
+    if (session && activeRuns.size > 0) {
+      if (!aiTickTimer) aiTickTimer = setInterval(tickActiveAiRun, 1000);
+    } else if (aiTickTimer) {
+      clearInterval(aiTickTimer);
+      aiTickTimer = null;
+    }
+  }
+
+  function handleCopilotProgress(message) {
+    if (message?.task !== 'match') return;
+    const entry = normalizeActiveRun(message);
+    if (!entry) return;
+    const prev = activeRuns.get(entry.jobId);
+    if (prev?.requestId && entry.requestId && prev.requestId !== entry.requestId) return;
+    activeRuns.set(entry.jobId, {
+      ...(prev || {}),
+      ...entry,
+      startedAt: prev?.startedAt || entry.startedAt,
+      stopping: Boolean(prev?.stopping),
+    });
+    aiErrors.delete(entry.jobId);
+    syncAiTickTimer();
+    schedule();
+  }
+
+  function handleCopilotDone(message) {
+    if (message?.task !== 'match') return;
+    const id = String(message.jobId || '').trim();
+    if (!id) return;
+    const activeRun = activeRuns.get(id);
+    if (activeRun?.requestId && message.requestId && activeRun.requestId !== String(message.requestId)) return;
+    activeRuns.delete(id);
+    syncAiTickTimer();
+    if (message.ok) {
+      aiErrors.delete(id);
+      if (message.record) {
+        applyStorageChange(id, message.record);
+      } else if (message.data && records.has(id)) {
+        const existing = records.get(id);
+        applyStorageChange(id, { ...existing, ai: { ...(existing.ai || {}), match: message.data } });
+      }
+      schedule();
+      return;
+    }
+    const code = message.code || message.error || 'run_failed';
+    if (code === 'host_outdated') {
+      aiContext.hostOutdated = true;
+      aiContext.version++;
+    }
+    aiErrors.set(id, { code, message: formatCopilotError(code, message.message || message.error) });
+    schedule();
+  }
+
+  function onRuntimeMessage(message) {
+    if (!session || !message || typeof message !== 'object') return;
+    if (message.type === 'copilot:progress') handleCopilotProgress(message);
+    else if (message.type === 'copilot:done') handleCopilotDone(message);
   }
 
   function field(labelText, control, placeholder) {
@@ -298,13 +952,7 @@
   }
 
   function indexResumeMetadata(history) {
-    resumeUpdatedAtById.clear();
-    if (!Array.isArray(history)) return;
-    for (const resume of history) {
-      if (typeof resume?.id !== 'string' || !resume.id) continue;
-      const { id, updatedAt, parsedAt } = resume;
-      resumeUpdatedAtById.set(id, Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : parsedAt);
-    }
+    applyCopilotResumes(history);
   }
 
   function updateVaultReady(meta) {
@@ -327,6 +975,11 @@
       indexResumeMetadata(changes[RESUME_HISTORY_KEY].newValue);
       changed = true;
     }
+    if (changes[COPILOT_SETTINGS_KEY]) {
+      session.changedWhileLoading?.add(COPILOT_SETTINGS_KEY);
+      applyCopilotSettings(changes[COPILOT_SETTINGS_KEY].newValue);
+      changed = true;
+    }
     for (const [key, { newValue }] of Object.entries(changes)) {
       if (!key.startsWith(jobPrefix)) continue;
       const id = key.slice(jobPrefix.length);
@@ -343,12 +996,14 @@
       const values = await storage.get(null);
       if (session !== active) return;
       if (!active.changedWhileLoading.has(RESUME_HISTORY_KEY)) indexResumeMetadata(values[RESUME_HISTORY_KEY]);
+      if (!active.changedWhileLoading.has(COPILOT_SETTINGS_KEY)) applyCopilotSettings(values[COPILOT_SETTINGS_KEY]);
       for (const [key, value] of Object.entries(values)) {
         if (!key.startsWith(jobPrefix) || active.changedWhileLoading.has(key)) continue;
         const id = key.slice(jobPrefix.length);
         if (idPattern.test(id)) applyStorageChange(id, value);
       }
       active.ready = true;
+      syncActiveRuns();
     } catch {
       if (session !== active) return;
       active.error = '无法读取档案，请刷新页面重试。';
@@ -430,20 +1085,272 @@
     return false;
   }
 
-  async function openAiDiagnosis(view) {
+  async function saveLiveSnapshotIfNeeded(view, activeSession) {
     const { id, status } = view;
-    const active = session;
-    if (!vaultReady || !active?.ready || pending.has(id)) return;
+    if (!vaultReady || !activeSession?.ready) return { ok: false, context: null };
     const context = currentDetail(id, status);
-    if (!context) return;
+    if (!context) return { ok: false, context: null };
     const record = records.get(id);
     const jdText = readJdText(context.primary);
     const live = snapshot(context, jdText);
     if (!record || snapshotHasChanges(record, live)) {
+      if (pending.has(id)) return { ok: Boolean(record), context };
       const result = await changeRecord(id, status, { createIfMissing: canCreateRecord(view), jdText }, '', context);
-      if (!result || session !== active || !currentDetail(id, status)) return;
+      if (!result || session !== activeSession) return { ok: false, context: null };
+      if (result.record) applyStorageChange(id, result.record);
+    }
+    return { ok: true, context };
+  }
+
+  async function openDashboardForAi(view) {
+    const { id, status } = view;
+    const active = session;
+    if (!vaultReady || !active?.ready) return;
+    if (!pending.has(id)) {
+      const saved = await saveLiveSnapshotIfNeeded(view, active);
+      if (!saved.ok || session !== active) return;
     }
     await openDashboard(id, status, 'ai-match');
+  }
+
+  function closeAiMenus(view) {
+    if (!view) return;
+    view.aiResumeMenu.hidden = true;
+    view.aiResumeBtn.setAttribute('aria-expanded', 'false');
+    view.aiAgentMenu.hidden = true;
+    view.aiAgentBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function setNotesDrawerOpen(view, open) {
+    view.drawer.hidden = !open;
+    view.toggle.setAttribute('aria-expanded', String(open));
+    view.toggleLabel.textContent = open ? '笔记与批注 ▴' : '笔记与批注 ▾';
+  }
+
+  function setAiDrawerOpen(view, open) {
+    if (!open) {
+      closeAiMenus(view);
+      openAiDrawerJobIds.delete(view.id);
+    } else {
+      setNotesDrawerOpen(view, false);
+      openAiDrawerJobIds.add(view.id);
+    }
+    view.aiDrawer.hidden = !open;
+    view.aiMatch.setAttribute('aria-expanded', String(open));
+    view.aiBtnChevron.textContent = open ? ' ▴' : ' ▾';
+    schedule();
+  }
+
+  async function startAiMatch(view, options = {}) {
+    const { id } = view;
+    const active = session;
+    if (!vaultReady || !active?.ready || activeRuns.has(id)) return;
+    closeAiMenus(view);
+    const agent = getSelectedAgent();
+    if (!agent || aiContext.hostOutdated) {
+      schedule();
+      return;
+    }
+    const selectedResume = getSelectedResume();
+    const mode = options.mode || (selectedResume ? 'resume_jd' : 'jd_only');
+    if (mode === 'resume_jd' && !selectedResume) {
+      schedule();
+      return;
+    }
+    if (!options.skipSnapshotSave) {
+      const saved = await saveLiveSnapshotIfNeeded(view, active);
+      if (!saved.ok || session !== active || activeRuns.has(id)) return;
+    }
+
+    const token = ++aiRunGeneration;
+    const scopeKey = `dashboard:${id}:match`;
+    const run = {
+      jobId: id,
+      requestId: '',
+      scopeKey,
+      mode,
+      agentId: agent.id,
+      stage: 'starting',
+      attempt: 1,
+      maxAttempts: 3,
+      startedAt: Date.now(),
+      message: `正在调用 ${agent.name || agent.id}…`,
+      stopping: false,
+      token,
+    };
+    aiErrors.delete(id);
+    activeRuns.set(id, run);
+    syncAiTickTimer();
+    schedule();
+
+    const res = await sendRuntimeMessage({
+      type: 'copilot:run',
+      task: 'match',
+      mode,
+      jobId: id,
+      resumeId: mode === 'resume_jd' ? selectedResume.id : '',
+      agentId: agent.id,
+      scopeKey,
+    });
+
+    if (cancelledRunTokens.has(token)) {
+      cancelledRunTokens.delete(token);
+      if (res?.requestId) {
+        sendRuntimeMessage({
+          type: 'copilot:cancel',
+          jobId: id,
+          task: 'match',
+          scopeKey: res.scopeKey || scopeKey,
+          requestId: String(res.requestId),
+        });
+      }
+      return;
+    }
+
+    if (session !== active) return;
+
+    if (!res?.ok) {
+      if (activeRuns.get(id)?.token === token) {
+        activeRuns.delete(id);
+        syncAiTickTimer();
+      }
+      const code = res?.code || res?.error || 'run_failed';
+      if (code === 'host_outdated') {
+        aiContext.hostOutdated = true;
+        aiContext.version++;
+      }
+      aiErrors.set(id, { code, message: formatCopilotError(code, res?.message || res?.error) });
+      schedule();
+      return;
+    }
+
+    const currentRun = activeRuns.get(id);
+    if (currentRun?.token === token) {
+      if (res.requestId) currentRun.requestId = String(res.requestId);
+      if (res.scopeKey) currentRun.scopeKey = String(res.scopeKey);
+    }
+
+    if (res.done || res.data) {
+      handleCopilotDone({
+        type: 'copilot:done',
+        ok: true,
+        jobId: id,
+        task: 'match',
+        mode,
+        requestId: res.requestId || currentRun?.requestId || '',
+        scopeKey: res.scopeKey || scopeKey,
+        data: res.data,
+        record: res.record,
+        warnings: res.warnings,
+      });
+    } else {
+      schedule();
+    }
+  }
+
+  async function cancelAiMatch(id) {
+    const run = activeRuns.get(id);
+    if (!run || run.stopping) return;
+    run.stopping = true;
+    if (run.token) cancelledRunTokens.add(run.token);
+    schedule();
+    const res = await sendRuntimeMessage({
+      type: 'copilot:cancel',
+      jobId: id,
+      task: 'match',
+      scopeKey: run.scopeKey || `dashboard:${id}:match`,
+      requestId: run.requestId || '',
+    });
+    if (res?.ok && activeRuns.get(id) === run) {
+      activeRuns.delete(id);
+      aiErrors.set(id, { code: 'cancelled', message: formatCopilotError('cancelled') });
+      syncAiTickTimer();
+      schedule();
+    } else if (activeRuns.get(id) === run) {
+      run.stopping = false;
+      schedule();
+    }
+  }
+
+  async function openAiDrawer(view, { autoRunIfUndiagnosed = false } = {}) {
+    const { id } = view;
+    const active = session;
+    if (!vaultReady || !active?.ready) return;
+    setAiDrawerOpen(view, true);
+
+    const hasDiagnosis = Boolean(records.get(id)?.ai?.match);
+    const alreadyRunning = activeRuns.has(id);
+    if (!autoRunIfUndiagnosed || hasDiagnosis || alreadyRunning) {
+      Promise.all([detectCopilotAgents(false), syncActiveRuns(id)]);
+      return;
+    }
+
+    view.aiPreparing = true;
+    schedule();
+    try {
+      const [saved] = await Promise.all([
+        saveLiveSnapshotIfNeeded(view, active),
+        detectCopilotAgents(false),
+        syncActiveRuns(id),
+      ]);
+      if (session !== active || dossier !== view) return;
+      view.aiPreparing = false;
+      if (view.aiDrawer.hidden || activeRuns.has(id) || records.get(id)?.ai?.match) {
+        schedule();
+        return;
+      }
+      const agent = getSelectedAgent();
+      const resume = getSelectedResume();
+      if (saved.ok && agent && !aiContext.hostOutdated && resume) {
+        await startAiMatch(view, { mode: 'resume_jd', skipSnapshotSave: true });
+        return;
+      }
+      schedule();
+    } finally {
+      if (dossier === view && view.aiPreparing) {
+        view.aiPreparing = false;
+        schedule();
+      }
+    }
+  }
+
+  function computeAiStaleInfo(record, detailCtx) {
+    const match = record?.ai?.match;
+    if (!match) return null;
+    const primary = detailCtx?.primary;
+    const live = detailCtx ? snapshot(detailCtx, readJdText(primary)) : null;
+    const liveFingerprint = computeJdFingerprint(live ? overlayNonEmptySnapshot(record, live) : record);
+    const recordFingerprint = computeJdFingerprint(record);
+    const jdStale = Boolean(
+      (match.jdFingerprint && recordFingerprint && match.jdFingerprint !== recordFingerprint)
+      || (match.jdFingerprint && liveFingerprint && match.jdFingerprint !== liveFingerprint)
+      || (!match.jdFingerprint && (liveFingerprint || recordFingerprint)),
+    );
+    const hasResumes = resumeUpdatedAtById.size > 0 || aiContext.resumes.length > 0;
+    const selectedResume = getSelectedResume();
+
+    let resumeReason = '';
+    let upgradeAvailable = false;
+    if (match.mode === 'jd_only') {
+      if (hasResumes) upgradeAvailable = true;
+    } else if (match.mode === 'resume_jd') {
+      const originUpdatedAt = match.resumeId ? resumeUpdatedAtById.get(match.resumeId) : undefined;
+      if (match.resumeId && originUpdatedAt === undefined) {
+        resumeReason = '原简历已移除 · 结果可能过期';
+      } else if (match.resumeId && match.resumeUpdatedAt && originUpdatedAt !== match.resumeUpdatedAt) {
+        resumeReason = '简历已更新 · 结果可能过期';
+      } else if (selectedResume && match.resumeId && selectedResume.id !== match.resumeId) {
+        resumeReason = '已切换简历 · 结果可能过期';
+      }
+    }
+
+    const jdReason = jdStale ? 'JD 内容已更新 · 结果可能过期' : '';
+    const isStale = Boolean(jdStale || resumeReason || upgradeAvailable);
+    if (!isStale) return { isStale: false, jdStale: false, upgradeAvailable: false, reason: '', liveFingerprint };
+    const reason = upgradeAvailable
+      ? (jdStale ? '已导入简历且 JD 已更新 · 建议升级为个性化诊断' : '已导入简历 · 升级为个性化诊断')
+      : (jdReason || resumeReason);
+    return { isStale: true, jdStale, upgradeAvailable, reason, liveFingerprint };
   }
 
   function downloadMarkdown(record) {
@@ -453,6 +1360,440 @@
     link.download = jobMarkdownFilename(record);
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function renderResumeMenu(view) {
+    const frag = document.createDocumentFragment();
+    const selected = getSelectedResume();
+    if (!aiContext.resumes.length) {
+      frag.append(element('div', 'boss-job-helper-ai-menu-empty', '尚无已导入简历档案。请前往 BOSS 在线简历页导入 PDF。'));
+      const importBtn = button('前往 BOSS 简历页导入 PDF ↗', 'boss-job-helper-ai-menu-item is-action');
+      importBtn.setAttribute('role', 'menuitem');
+      importBtn.addEventListener('click', () => {
+        closeAiMenus(view);
+        openBossResumePage();
+      });
+      frag.append(importBtn);
+      view.aiResumeMenu.replaceChildren(frag);
+      return;
+    }
+
+    for (const resume of aiContext.resumes) {
+      const isSelected = selected?.id === resume.id;
+      const item = button('', `boss-job-helper-ai-menu-item${isSelected ? ' is-selected' : ''}`);
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(isSelected));
+      const main = element('span', 'boss-job-helper-ai-menu-main');
+      main.append(element('span', 'boss-job-helper-ai-menu-title', resume.fileName || '简历档案'));
+      const ts = resume.updatedAt || resume.parsedAt;
+      const subText = ts ? `更新于 ${formatShortTime(ts)}` : (resume.parsedByLabel || '本地简历');
+      main.append(element('span', 'boss-job-helper-ai-menu-sub', subText));
+      const check = element('span', 'boss-job-helper-ai-menu-check', isSelected ? '✓' : '');
+      check.setAttribute('aria-hidden', 'true');
+      item.append(main, check);
+      item.addEventListener('click', () => {
+        closeAiMenus(view);
+        if (resume.id === aiContext.settings.defaultResumeId) return;
+        saveCopilotSettings({ defaultResumeId: resume.id });
+      });
+      frag.append(item);
+    }
+
+    const divider = element('div', 'boss-job-helper-ai-menu-divider');
+    divider.setAttribute('aria-hidden', 'true');
+    const importMore = button('导入或更新 PDF 简历 ↗', 'boss-job-helper-ai-menu-item is-action');
+    importMore.setAttribute('role', 'menuitem');
+    importMore.addEventListener('click', () => {
+      closeAiMenus(view);
+      openBossResumePage();
+    });
+    frag.append(divider, importMore);
+    view.aiResumeMenu.replaceChildren(frag);
+  }
+
+  function renderAgentMenu(view) {
+    const frag = document.createDocumentFragment();
+    const available = getAvailableAgents();
+    const selected = getSelectedAgent();
+    if (aiContext.hostOutdated) {
+      const ver = aiContext.hostVersion ? ` (${aiContext.hostVersion})` : '';
+      frag.append(element('div', 'boss-job-helper-ai-menu-notice',
+        `本地桥接版本${ver}偏旧，请在扩展根目录重跑 node native-host/install.mjs <扩展ID>，或去看板使用手动模式。`));
+    }
+    if (!available.length) {
+      frag.append(element('div', 'boss-job-helper-ai-menu-empty', aiContext.detecting
+        ? '正在检测本机 CLI Agent…'
+        : '未检测到可用本地 CLI Agent（agy / claude / codex / opencode / gemini），可去看板使用手动模式。'));
+    } else {
+      for (const agent of available) {
+        const isSelected = selected?.id === agent.id;
+        const item = button('', `boss-job-helper-ai-menu-item${isSelected ? ' is-selected' : ''}`);
+        item.setAttribute('role', 'menuitemradio');
+        item.setAttribute('aria-checked', String(isSelected));
+        const main = element('span', 'boss-job-helper-ai-menu-main');
+        main.append(element('span', 'boss-job-helper-ai-menu-title', agent.name || agent.id));
+        const sub = agent.protocol ? `${String(agent.protocol).toUpperCase()} · ${agent.id}` : agent.id;
+        main.append(element('span', 'boss-job-helper-ai-menu-sub', sub));
+        const check = element('span', 'boss-job-helper-ai-menu-check', isSelected ? '✓' : '');
+        check.setAttribute('aria-hidden', 'true');
+        item.append(main, check);
+        item.addEventListener('click', () => {
+          closeAiMenus(view);
+          aiContext.selectedAgentId = agent.id;
+          saveCopilotSettings({ preferredAgent: agent.id });
+        });
+        frag.append(item);
+      }
+    }
+
+    const divider = element('div', 'boss-job-helper-ai-menu-divider');
+    divider.setAttribute('aria-hidden', 'true');
+    const redetect = button(aiContext.detecting ? '正在检测…' : '重新检测本机 Agent', 'boss-job-helper-ai-menu-item is-action');
+    redetect.setAttribute('role', 'menuitem');
+    redetect.disabled = aiContext.detecting;
+    redetect.addEventListener('click', () => {
+      closeAiMenus(view);
+      detectCopilotAgents(true);
+    });
+    frag.append(divider, redetect);
+    view.aiAgentMenu.replaceChildren(frag);
+  }
+
+  function renderAiPickers(view) {
+    const selectedResume = getSelectedResume();
+    if (!selectedResume) {
+      view.aiResumeValue.textContent = '未导入简历';
+      view.aiResumeBtn.classList.add('is-empty');
+      view.aiResumeBtn.title = '尚无已导入简历，点击前往 BOSS 简历页导入 PDF';
+    } else {
+      view.aiResumeValue.textContent = selectedResume.fileName || '简历档案';
+      view.aiResumeBtn.classList.remove('is-empty');
+      const ts = selectedResume.updatedAt || selectedResume.parsedAt;
+      view.aiResumeBtn.title = ts && typeof formatDateTime === 'function'
+        ? `当前简历：${selectedResume.fileName}（更新于 ${formatDateTime(ts)}）`
+        : `当前简历：${selectedResume.fileName || '简历档案'}`;
+    }
+    if (!view.aiResumeMenu.hidden) renderResumeMenu(view);
+
+    const selectedAgent = getSelectedAgent();
+    if (aiContext.detecting && !aiContext.agentsLoaded) {
+      view.aiAgentValue.textContent = '检测中…';
+      view.aiAgentBtn.classList.remove('is-empty', 'is-warn');
+      view.aiAgentBtn.title = '正在检测本机 CLI Agent';
+    } else if (aiContext.hostOutdated) {
+      view.aiAgentValue.textContent = '桥接需升级';
+      view.aiAgentBtn.classList.remove('is-empty');
+      view.aiAgentBtn.classList.add('is-warn');
+      view.aiAgentBtn.title = '本地桥接版本过旧，请重跑安装命令或去看板使用手动模式';
+    } else if (!selectedAgent) {
+      view.aiAgentValue.textContent = '无可用 CLI';
+      view.aiAgentBtn.classList.remove('is-warn');
+      view.aiAgentBtn.classList.add('is-empty');
+      view.aiAgentBtn.title = '未检测到本地 CLI Agent，可去看板使用手动模式';
+    } else {
+      view.aiAgentValue.textContent = selectedAgent.name || selectedAgent.id;
+      view.aiAgentBtn.classList.remove('is-empty', 'is-warn');
+      view.aiAgentBtn.title = `当前 Agent：${selectedAgent.name || selectedAgent.id}`;
+    }
+    if (!view.aiAgentMenu.hidden) renderAgentMenu(view);
+  }
+
+  function buildAiProgressCard(view, run) {
+    const card = element('div', 'boss-job-helper-ai-progress-card');
+    const top = element('div', 'boss-job-helper-ai-progress-top');
+    const head = element('div', 'boss-job-helper-ai-progress-head');
+    const dot = element('span', 'boss-job-helper-ai-pulse');
+    dot.setAttribute('aria-hidden', 'true');
+    const title = element('span', '', `正在分析（${formatElapsedSec(run.startedAt)}s）…`);
+    head.append(dot, title);
+    const stopBtn = button(run.stopping ? '正在停止…' : '停止', 'boss-job-helper-ai-mini-btn boss-job-helper-ai-run-btn is-stop');
+    stopBtn.disabled = Boolean(run.stopping);
+    stopBtn.addEventListener('click', () => cancelAiMatch(view.id));
+    top.append(head, stopBtn);
+
+    const stageText = element('div', 'boss-job-helper-ai-progress-stage', formatStageText(run));
+    const track = element('div', 'boss-job-helper-ai-progress-track');
+    const fill = element('div', 'boss-job-helper-ai-progress-fill');
+    fill.style.width = `${computeProgressPercent(run)}%`;
+    track.append(fill);
+    const note = element('p', 'boss-job-helper-ai-progress-note', '切换浏览其他岗位不会中断诊断，切回后即可继续查看进度或结果。');
+    card.append(top, stageText, track, note);
+
+    view.aiProgressTitle = title;
+    view.aiProgressFill = fill;
+    return card;
+  }
+
+  function buildAiErrorBanner(view, err, canRun) {
+    const isCancelled = err.code === 'cancelled';
+    const banner = element('div', `boss-job-helper-ai-banner ${isCancelled ? 'is-muted' : 'is-error'}`);
+    banner.append(element('span', 'boss-job-helper-ai-banner-text', err.message));
+    const actions = element('div', 'boss-job-helper-ai-banner-actions');
+    if (canRun) {
+      const retry = button(isCancelled ? '重新开始' : '重试', 'boss-job-helper-ai-mini-btn');
+      retry.addEventListener('click', () => startAiMatch(view));
+      actions.append(retry);
+    }
+    if (!isCancelled) {
+      const manual = button('去看板使用手动模式 ↗', 'boss-job-helper-ai-mini-btn');
+      manual.addEventListener('click', () => openDashboardForAi(view));
+      actions.append(manual);
+    }
+    if (actions.childNodes.length) banner.append(actions);
+    return banner;
+  }
+
+  function buildAiEdgeNotice(view) {
+    if (view.aiPreparing || (aiContext.detecting && !aiContext.agentsLoaded)) {
+      const card = element('div', 'boss-job-helper-ai-notice-card');
+      card.append(
+        element('div', 'boss-job-helper-ai-notice-title', '正在准备 AI 匹配诊断…'),
+        element('p', 'boss-job-helper-ai-notice-desc', '正在同步岗位 JD 并检测本机 CLI Agent 与简历档案。'),
+      );
+      return card;
+    }
+
+    const available = getAvailableAgents();
+    const selectedResume = getSelectedResume();
+    if (aiContext.hostOutdated) {
+      const card = element('div', 'boss-job-helper-ai-notice-card is-warn');
+      const ver = aiContext.hostVersion ? `（当前 ${aiContext.hostVersion}，需 ≥ 2.1）` : '';
+      card.append(
+        element('div', 'boss-job-helper-ai-notice-title', '本地桥接版本过旧'),
+        element('p', 'boss-job-helper-ai-notice-desc', `当前本地桥接不支持本页直接调用 Agent${ver}。请在扩展根目录重跑安装脚本更新桥接，或先前往看板使用手动模式。`),
+      );
+      const actions = element('div', 'boss-job-helper-ai-notice-actions');
+      const manualBtn = button('去看板使用手动模式 ↗', 'boss-job-helper-record-primary');
+      manualBtn.addEventListener('click', () => openDashboardForAi(view));
+      const redetectBtn = button('重新检测');
+      redetectBtn.disabled = aiContext.detecting;
+      redetectBtn.addEventListener('click', () => detectCopilotAgents(true));
+      actions.append(manualBtn, redetectBtn);
+      card.append(actions);
+      return card;
+    }
+
+    if (!available.length) {
+      const card = element('div', 'boss-job-helper-ai-notice-card');
+      card.append(
+        element('div', 'boss-job-helper-ai-notice-title', '未检测到可用本地 CLI Agent'),
+        element('p', 'boss-job-helper-ai-notice-desc', '未发现本机可用的 agy / claude / codex / opencode / gemini CLI（或本地桥接未连接）。你可以前往看板一键复制提示词，使用任意大模型手动模式完成诊断。'),
+      );
+      const actions = element('div', 'boss-job-helper-ai-notice-actions');
+      const manualBtn = button('去看板使用手动模式 ↗', 'boss-job-helper-record-primary');
+      manualBtn.addEventListener('click', () => openDashboardForAi(view));
+      const redetectBtn = button('重新检测');
+      redetectBtn.disabled = aiContext.detecting;
+      redetectBtn.addEventListener('click', () => detectCopilotAgents(true));
+      actions.append(manualBtn, redetectBtn);
+      if (!selectedResume) {
+        const importBtn = button('去导入简历 PDF ↗');
+        importBtn.addEventListener('click', openBossResumePage);
+        actions.append(importBtn);
+      }
+      card.append(actions);
+      return card;
+    }
+
+    if (!selectedResume) {
+      const card = element('div', 'boss-job-helper-ai-notice-card');
+      card.append(
+        element('div', 'boss-job-helper-ai-notice-title', '尚未导入个人简历 PDF'),
+        element('p', 'boss-job-helper-ai-notice-desc', '导入个人简历后即可基于真实项目与技能生成匹配证据和缺口应对；也可以先仅分析当前岗位 JD 拆解核心诉求与风险。'),
+      );
+      const actions = element('div', 'boss-job-helper-ai-notice-actions');
+      const importBtn = button('去导入简历 PDF ↗', 'boss-job-helper-record-primary');
+      importBtn.addEventListener('click', openBossResumePage);
+      const jdOnlyBtn = button('仅分析 JD（不结合简历）');
+      jdOnlyBtn.addEventListener('click', () => startAiMatch(view, { mode: 'jd_only' }));
+      actions.append(importBtn, jdOnlyBtn);
+      card.append(actions);
+      return card;
+    }
+
+    const card = element('div', 'boss-job-helper-ai-notice-card');
+    card.append(
+      element('div', 'boss-job-helper-ai-notice-title', '尚未生成 AI 匹配诊断'),
+      element('p', 'boss-job-helper-ai-notice-desc', `将结合「${selectedResume.fileName || '当前简历'}」与当前岗位 JD，输出匹配档位、核心匹配证据、关键缺口与风险提示。`),
+    );
+    const actions = element('div', 'boss-job-helper-ai-notice-actions');
+    const runBtn = button('开始诊断', 'boss-job-helper-record-primary');
+    runBtn.addEventListener('click', () => startAiMatch(view, { mode: 'resume_jd' }));
+    actions.append(runBtn);
+    card.append(actions);
+    return card;
+  }
+
+  function buildAiResultView(view, match, staleInfo, canRun) {
+    const wrap = element('div', 'boss-job-helper-ai-result');
+    const selectedResume = getSelectedResume();
+    const isRunning = activeRuns.has(view.id);
+
+    if (staleInfo?.isStale && !isRunning) {
+      const isUpgrade = Boolean(staleInfo.upgradeAvailable);
+      const banner = element('div', `boss-job-helper-ai-banner ${isUpgrade ? 'is-upgrade' : 'is-stale'}`);
+      banner.append(element('span', 'boss-job-helper-ai-banner-text', staleInfo.reason));
+      const actions = element('div', 'boss-job-helper-ai-banner-actions');
+      if (canRun) {
+        const rerun = button(isUpgrade ? '升级为个性化诊断' : '重新诊断', 'boss-job-helper-ai-mini-btn boss-job-helper-record-primary');
+        rerun.addEventListener('click', () => startAiMatch(view, isUpgrade ? { mode: 'resume_jd' } : {}));
+        actions.append(rerun);
+      } else {
+        const manual = button('去看板更新 ↗', 'boss-job-helper-ai-mini-btn');
+        manual.addEventListener('click', () => openDashboardForAi(view));
+        actions.append(manual);
+      }
+      banner.append(actions);
+      wrap.append(banner);
+    }
+
+    const hero = element('div', 'boss-job-helper-ai-hero');
+    const heroTop = element('div', 'boss-job-helper-ai-hero-top');
+    const verdictInfo = aiVerdicts[match.verdict] || aiVerdicts.jd_only;
+    heroTop.append(element('span', `boss-job-helper-ai-verdict-pill ${verdictInfo[1]}`, verdictInfo[0]));
+    if (match.mode === 'jd_only') {
+      heroTop.append(element('span', 'boss-job-helper-ai-mode-tag', '仅分析 JD（未结合简历）'));
+    }
+    hero.append(heroTop, element('p', 'boss-job-helper-ai-summary', match.summary || ''));
+    if (match.mode === 'jd_only' && !selectedResume) {
+      const hint = element('div', 'boss-job-helper-ai-banner is-muted');
+      hint.append(element('span', 'boss-job-helper-ai-banner-text', '导入 PDF 简历后可升级为结合个人经历的个性化诊断。'));
+      const importBtn = button('去导入简历 PDF ↗', 'boss-job-helper-ai-mini-btn');
+      importBtn.addEventListener('click', openBossResumePage);
+      hint.append(importBtn);
+      hero.append(hint);
+    }
+    wrap.append(hero);
+
+    if (match.mode === 'resume_jd' && Array.isArray(match.highlights) && match.highlights.length > 0) {
+      const sec = element('div', 'boss-job-helper-ai-block');
+      sec.append(element('h4', 'boss-job-helper-ai-block-title', '核心匹配证据'));
+      const list = element('div', 'boss-job-helper-ai-pair-list');
+      for (const item of match.highlights) {
+        const card = element('div', 'boss-job-helper-ai-pair-card is-evidence');
+        const left = element('div', 'boss-job-helper-ai-pair-col');
+        left.append(
+          element('span', 'boss-job-helper-ai-pair-label', 'JD 要求'),
+          element('p', 'boss-job-helper-ai-pair-text', item.requirement || ''),
+        );
+        const right = element('div', 'boss-job-helper-ai-pair-col');
+        right.append(
+          element('span', 'boss-job-helper-ai-pair-label is-ok', '简历证据'),
+          element('p', 'boss-job-helper-ai-pair-text', item.evidence || ''),
+        );
+        card.append(left, right);
+        list.append(card);
+      }
+      sec.append(list);
+      wrap.append(sec);
+    } else if (Array.isArray(match.coreRequirements) && match.coreRequirements.length > 0) {
+      const sec = element('div', 'boss-job-helper-ai-block');
+      sec.append(element('h4', 'boss-job-helper-ai-block-title', '核心岗位诉求'));
+      const list = element('ul', 'boss-job-helper-ai-bullet-list');
+      for (const req of match.coreRequirements) {
+        list.append(element('li', '', req));
+      }
+      sec.append(list);
+      wrap.append(sec);
+    }
+
+    if (match.mode === 'resume_jd' && Array.isArray(match.gaps) && match.gaps.length > 0) {
+      const sec = element('div', 'boss-job-helper-ai-block');
+      sec.append(element('h4', 'boss-job-helper-ai-block-title', '关键缺口与应对'));
+      const list = element('div', 'boss-job-helper-ai-pair-list');
+      for (const item of match.gaps) {
+        const card = element('div', 'boss-job-helper-ai-pair-card is-gap');
+        const left = element('div', 'boss-job-helper-ai-pair-col');
+        left.append(
+          element('span', 'boss-job-helper-ai-pair-label is-warn', '能力缺口'),
+          element('p', 'boss-job-helper-ai-pair-text', item.gap || ''),
+        );
+        const right = element('div', 'boss-job-helper-ai-pair-col');
+        right.append(
+          element('span', 'boss-job-helper-ai-pair-label', '沟通 / 面试应对'),
+          element('p', 'boss-job-helper-ai-pair-text', item.mitigation || ''),
+        );
+        card.append(left, right);
+        list.append(card);
+      }
+      sec.append(list);
+      wrap.append(sec);
+    }
+
+    if (Array.isArray(match.risks) && match.risks.length > 0) {
+      const sec = element('div', 'boss-job-helper-ai-block');
+      sec.append(element('h4', 'boss-job-helper-ai-block-title', '风险与关注点'));
+      const list = element('ul', 'boss-job-helper-ai-risk-list');
+      for (const risk of match.risks) {
+        list.append(element('li', '', risk));
+      }
+      sec.append(list);
+      wrap.append(sec);
+    }
+
+    const footerParts = [];
+    if (match.mode === 'jd_only') footerParts.push('模式：仅分析 JD（未结合简历）');
+    else if (match.resumeFileName) footerParts.push(`简历：${match.resumeFileName}`);
+    if (match.agentLabel) footerParts.push(`来源：${match.agentLabel}`);
+    if (match.generatedAt && typeof formatDateTime === 'function') {
+      const formatted = formatDateTime(match.generatedAt);
+      if (formatted) footerParts.push(`生成于 ${formatted}`);
+    }
+    if (footerParts.length) {
+      const footer = element('div', 'boss-job-helper-ai-footer');
+      for (const part of footerParts) footer.append(element('span', '', part));
+      wrap.append(footer);
+    }
+
+    return wrap;
+  }
+
+  function renderAiDrawer(view, record, staleInfo) {
+    if (view.aiDrawer.hidden) return;
+    renderAiPickers(view);
+
+    const run = activeRuns.get(view.id) || null;
+    const err = aiErrors.get(view.id) || null;
+    const match = record?.ai?.match || null;
+    const agent = getSelectedAgent();
+    const canRun = Boolean(vaultReady && session?.ready && agent && !aiContext.hostOutdated && !aiContext.detecting);
+
+    if (run) {
+      view.aiRunBtn.textContent = run.stopping ? '正在停止…' : '停止';
+      view.aiRunBtn.className = 'boss-job-helper-ai-run-btn is-stop';
+      view.aiRunBtn.disabled = Boolean(run.stopping);
+    } else {
+      view.aiRunBtn.textContent = match ? '重新诊断' : '开始诊断';
+      view.aiRunBtn.className = 'boss-job-helper-ai-run-btn boss-job-helper-record-primary';
+      view.aiRunBtn.disabled = !canRun || pending.has(view.id);
+    }
+
+    const bodySig = JSON.stringify([
+      match || null,
+      staleInfo ? `${staleInfo.isStale}|${staleInfo.upgradeAvailable}|${staleInfo.reason}` : '',
+      run ? `${run.requestId}|${run.stage}|${run.attempt}|${run.message}|${run.stopping}` : '',
+      err ? `${err.code}|${err.message}` : '',
+      aiContext.version,
+      Boolean(view.aiPreparing),
+      canRun,
+    ]);
+    if (view.aiDrawerSig === bodySig) return;
+    view.aiDrawerSig = bodySig;
+    view.aiProgressTitle = null;
+    view.aiProgressFill = null;
+
+    const nodes = [];
+    if (run) {
+      nodes.push(buildAiProgressCard(view, run));
+    } else if (err) {
+      nodes.push(buildAiErrorBanner(view, err, canRun));
+    }
+    if (match) {
+      nodes.push(buildAiResultView(view, match, staleInfo, canRun));
+    } else if (!run) {
+      nodes.push(buildAiEdgeNotice(view));
+    }
+    view.aiBody.replaceChildren(...nodes);
   }
 
   function createDossier(id) {
@@ -489,13 +1830,77 @@
     const count = element('span', 'boss-job-helper-record-pill');
     const hasMemo = element('span', 'boss-job-helper-record-pill', '有笔记');
     pills.append(count, hasMemo);
+
+    const aiMatch = button('', 'boss-job-helper-record-ai is-ai-idle');
+    const aiBtnPulse = element('span', 'boss-job-helper-ai-pulse');
+    aiBtnPulse.setAttribute('aria-hidden', 'true');
+    aiBtnPulse.hidden = true;
+    const aiBtnIcon = sparkleIcon();
+    const aiBtnLabel = element('span', 'boss-job-helper-ai-btn-label', 'AI 匹配诊断');
+    const aiBtnStale = element('span', 'boss-job-helper-ai-btn-stale');
+    aiBtnStale.hidden = true;
+    const aiBtnChevron = element('span', 'boss-job-helper-ai-btn-chevron', ' ▾');
+    aiBtnChevron.setAttribute('aria-hidden', 'true');
+    aiMatch.append(aiBtnPulse, aiBtnIcon, aiBtnLabel, aiBtnStale, aiBtnChevron);
+
+    const divider = element('span', 'boss-job-helper-record-divider');
+    divider.setAttribute('aria-hidden', 'true');
     const toggle = button('', 'boss-job-helper-record-toggle');
     const toggleLabel = element('span', '', '笔记与批注 ▾');
     toggle.append(actionIcon('M4 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1ZM6 6h4M6 9h4'), toggleLabel);
-    const dashboard = button('看板');
+    const dashboard = button('看板', 'boss-job-helper-record-dashboard');
     dashboard.prepend(actionIcon('M3 3h10v10H3zM6.5 3v10M9.5 3v10'));
-    const aiMatch = button('AI 诊断', 'boss-job-helper-record-ai');
-    row.append(brand, stagePills, pills, toggle, dashboard, aiMatch);
+    row.append(brand, stagePills, pills, aiMatch, divider, toggle, dashboard);
+
+    const aiDrawer = element('div', 'boss-job-helper-ai-drawer');
+    aiDrawer.id = 'boss-job-helper-ai-drawer';
+    aiDrawer.hidden = true;
+    aiMatch.setAttribute('aria-controls', aiDrawer.id);
+    aiMatch.setAttribute('aria-expanded', 'false');
+
+    const aiControls = element('div', 'boss-job-helper-ai-controls');
+    const aiPickers = element('div', 'boss-job-helper-ai-pickers');
+
+    const aiResumeWrap = element('div', 'boss-job-helper-ai-picker-wrap');
+    const aiResumeBtn = button('', 'boss-job-helper-ai-picker-btn');
+    aiResumeBtn.setAttribute('aria-haspopup', 'menu');
+    aiResumeBtn.setAttribute('aria-expanded', 'false');
+    const aiResumeValue = element('span', 'boss-job-helper-ai-picker-value', '未导入简历');
+    aiResumeBtn.append(
+      element('span', 'boss-job-helper-ai-picker-label', '简历'),
+      aiResumeValue,
+      element('span', 'boss-job-helper-ai-picker-chevron', '▾'),
+    );
+    const aiResumeMenu = element('div', 'boss-job-helper-ai-menu');
+    aiResumeMenu.setAttribute('role', 'menu');
+    aiResumeMenu.hidden = true;
+    aiResumeWrap.append(aiResumeBtn, aiResumeMenu);
+
+    const aiAgentWrap = element('div', 'boss-job-helper-ai-picker-wrap');
+    const aiAgentBtn = button('', 'boss-job-helper-ai-picker-btn');
+    aiAgentBtn.setAttribute('aria-haspopup', 'menu');
+    aiAgentBtn.setAttribute('aria-expanded', 'false');
+    const aiAgentValue = element('span', 'boss-job-helper-ai-picker-value', '检测中…');
+    aiAgentBtn.append(
+      element('span', 'boss-job-helper-ai-picker-label', 'Agent'),
+      aiAgentValue,
+      element('span', 'boss-job-helper-ai-picker-chevron', '▾'),
+    );
+    const aiAgentMenu = element('div', 'boss-job-helper-ai-menu');
+    aiAgentMenu.setAttribute('role', 'menu');
+    aiAgentMenu.hidden = true;
+    aiAgentWrap.append(aiAgentBtn, aiAgentMenu);
+
+    aiPickers.append(aiResumeWrap, aiAgentWrap);
+
+    const aiActions = element('div', 'boss-job-helper-ai-actions');
+    const aiRunBtn = button('开始诊断', 'boss-job-helper-ai-run-btn boss-job-helper-record-primary');
+    const aiDashboardBtn = button('去看板看提纲 / 手动模式 ↗', 'boss-job-helper-ai-dashboard-btn');
+    aiActions.append(aiRunBtn, aiDashboardBtn);
+    aiControls.append(aiPickers, aiActions);
+
+    const aiBody = element('div', 'boss-job-helper-ai-body');
+    aiDrawer.append(aiControls, aiBody);
 
     const drawer = element('div', 'boss-job-helper-record-drawer');
     drawer.id = 'boss-job-helper-record-drawer';
@@ -518,19 +1923,53 @@
       field('面试与笔试笔记', memo, '记录岗位匹配点、笔试重点、反问问题…'), actions, annotations);
     const status = element('p', 'boss-job-helper-record-status');
     status.setAttribute('role', 'status');
-    bar.append(row, drawer, status);
+    bar.append(row, aiDrawer, drawer, status);
 
     const view = {
-      id, bar, stagePills, stageButtons, count, hasMemo, aiMatch, save, exportButton, remove, annotationList, status, record: null,
+      id, bar, stagePills, stageButtons, count, hasMemo,
+      toggle, toggleLabel, drawer,
+      aiMatch, aiBtnPulse, aiBtnIcon, aiBtnLabel, aiBtnStale, aiBtnChevron,
+      aiDrawer, aiResumeWrap, aiResumeBtn, aiResumeValue, aiResumeMenu,
+      aiAgentWrap, aiAgentBtn, aiAgentValue, aiAgentMenu,
+      aiRunBtn, aiDashboardBtn, aiBody,
+      aiProgressTitle: null, aiProgressFill: null, aiPreparing: false, aiDrawerSig: '', aiButtonSig: '',
+      save, exportButton, remove, annotationList, status, record: null,
       drafts: { nextStep: { control: nextStep, baseline: '' }, memo: { control: memo, baseline: '' } },
     };
+
     toggle.addEventListener('click', () => {
-      drawer.hidden = !drawer.hidden;
-      toggle.setAttribute('aria-expanded', String(!drawer.hidden));
-      toggleLabel.textContent = drawer.hidden ? '笔记与批注 ▾' : '笔记与批注 ▴';
+      const opening = drawer.hidden;
+      if (opening && !aiDrawer.hidden) setAiDrawerOpen(view, false);
+      setNotesDrawerOpen(view, opening);
     });
     dashboard.addEventListener('click', () => openDashboard(id, status));
-    aiMatch.addEventListener('click', () => openAiDiagnosis(view));
+    aiMatch.addEventListener('click', () => {
+      if (aiDrawer.hidden) openAiDrawer(view, { autoRunIfUndiagnosed: true });
+      else setAiDrawerOpen(view, false);
+    });
+    aiResumeBtn.addEventListener('click', () => {
+      const opening = aiResumeMenu.hidden;
+      closeAiMenus(view);
+      if (opening) {
+        renderResumeMenu(view);
+        aiResumeMenu.hidden = false;
+        aiResumeBtn.setAttribute('aria-expanded', 'true');
+      }
+    });
+    aiAgentBtn.addEventListener('click', () => {
+      const opening = aiAgentMenu.hidden;
+      closeAiMenus(view);
+      if (opening) {
+        renderAgentMenu(view);
+        aiAgentMenu.hidden = false;
+        aiAgentBtn.setAttribute('aria-expanded', 'true');
+      }
+    });
+    aiRunBtn.addEventListener('click', () => {
+      if (activeRuns.has(id)) cancelAiMatch(id);
+      else startAiMatch(view);
+    });
+    aiDashboardBtn.addEventListener('click', () => openDashboardForAi(view));
     save.addEventListener('click', async () => {
       const changes = {};
       for (const [key, { control, baseline }] of Object.entries(view.drafts)) {
@@ -552,37 +1991,51 @@
       if (!await changeRecord(id, status, { type: 'job:delete' }, '档案已删除。')) return;
       for (const draft of Object.values(view.drafts)) draft.control.value = draft.baseline = '';
     });
+
+    if (openAiDrawerJobIds.has(id)) {
+      setAiDrawerOpen(view, true);
+      Promise.all([detectCopilotAgents(false), syncActiveRuns(id)]);
+    }
     return view;
   }
 
   function updateAiMatch(view, record, detailCtx) {
-    const match = record?.ai?.match;
-    const primary = detailCtx?.primary;
-    const live = match && detailCtx ? snapshot(detailCtx, readJdText(primary)) : null;
-    const liveFingerprint = match
-      ? computeJdFingerprint(live ? overlayNonEmptySnapshot(record, live) : record)
-      : '';
-    const recordChanged = view.record !== record;
-    if (recordChanged || view.aiLiveFingerprint !== liveFingerprint) {
-      view.aiLiveFingerprint = liveFingerprint;
-      view.aiJdStale = Boolean(match && (
-        match.jdFingerprint !== computeJdFingerprint(record) ||
-        (liveFingerprint && match.jdFingerprint !== liveFingerprint)
-      ));
-    }
-    const resumeStale = match?.mode === 'jd_only' ? resumeUpdatedAtById.size > 0
-      : match?.mode === 'resume_jd' && resumeUpdatedAtById.get(match.resumeId) !== match.resumeUpdatedAt;
-    const stale = view.aiJdStale || resumeStale;
-    const { aiMatch } = view;
-    if (!recordChanged && aiMatch.classList.contains('is-ai-stale') === stale) return;
+    const match = record?.ai?.match || null;
+    const run = activeRuns.get(view.id) || null;
+    const staleInfo = computeAiStaleInfo(record, detailCtx);
+    const stale = Boolean(!run && staleInfo?.isStale);
+    const open = !view.aiDrawer.hidden;
 
-    const verdict = match && aiVerdicts[match.verdict];
-    const label = verdict?.[0] ?? 'AI 诊断';
-    aiMatch.textContent = label;
-    aiMatch.className = verdict ? `boss-job-helper-record-ai ${verdict[1]}` : 'boss-job-helper-record-ai';
-    aiMatch.classList.toggle('is-ai-stale', stale);
-    aiMatch.title = stale ? 'JD 或简历已更新 · 结果可能过期' : '在看板查看 AI 诊断';
-    aiMatch.setAttribute('aria-label', stale ? `${label} · ${aiMatch.title}` : label);
+    let stateClass = 'is-ai-idle';
+    let label = 'AI 匹配诊断';
+    let tooltip = '展开 AI 匹配诊断';
+
+    if (run) {
+      stateClass = 'is-ai-running';
+      label = `AI 诊断中 ${formatElapsedSec(run.startedAt)}s`;
+      tooltip = `${formatStageText(run)} · 点击展开进度或停止`;
+    } else if (match) {
+      const verdict = aiVerdicts[match.verdict] || aiVerdicts.jd_only;
+      stateClass = verdict[1];
+      label = verdict[0];
+      tooltip = stale ? staleInfo.reason : `${label} · 点击展开完整诊断`;
+    }
+
+    const buttonSig = `${stateClass}|${label}|${stale}|${open}|${tooltip}`;
+    if (view.aiButtonSig !== buttonSig) {
+      view.aiButtonSig = buttonSig;
+      view.aiMatch.className = `boss-job-helper-record-ai ${stateClass}${stale ? ' is-ai-stale' : ''}`;
+      view.aiBtnPulse.hidden = !run;
+      view.aiBtnIcon.toggleAttribute('hidden', Boolean(run));
+      view.aiBtnLabel.textContent = label;
+      view.aiBtnStale.hidden = !stale;
+      view.aiBtnStale.textContent = stale ? ' · 待更新' : '';
+      view.aiBtnChevron.textContent = open ? ' ▴' : ' ▾';
+      view.aiMatch.title = tooltip;
+      view.aiMatch.setAttribute('aria-label', stale ? `${label} · ${tooltip}` : label);
+    }
+
+    renderAiDrawer(view, record, staleInfo);
   }
 
   function updateDossier(view, record, detailCtx) {
@@ -590,7 +2043,8 @@
     const busy = pending.has(view.id);
     const disabled = !session.ready || busy;
     view.stagePills.setAttribute('aria-disabled', String(disabled));
-    view.aiMatch.disabled = view.save.disabled = disabled;
+    view.aiMatch.disabled = !session.ready;
+    view.save.disabled = disabled;
     view.remove.disabled = view.exportButton.disabled = disabled || !record;
     for (const node of view.annotationList.querySelectorAll('button')) node.disabled = disabled;
     if (session.error) setStatus(view.status, session.error);
@@ -940,6 +2394,7 @@
     stop();
     try {
       chrome.storage.onChanged.removeListener(onStorageChange);
+      chrome.runtime.onMessage.removeListener(onRuntimeMessage);
     } catch {
       // Context may already be invalidated during extension reload.
     }
@@ -964,6 +2419,10 @@
     observer.disconnect();
     cancelAnimationFrame(frame);
     frame = 0;
+    if (aiTickTimer) {
+      clearInterval(aiTickTimer);
+      aiTickTimer = null;
+    }
     closePopover();
     clearHighlights();
     dossier?.bar.remove();
@@ -971,6 +2430,11 @@
     renderBadges(false);
     records.clear();
     resumeUpdatedAtById.clear();
+    aiContext.resumes = [];
+    activeRuns.clear();
+    aiErrors.clear();
+    openAiDrawerJobIds.clear();
+    cancelledRunTokens.clear();
     companyIndex.clear();
     indexDirty = true;
     lastClickedCardId = null;
@@ -1001,9 +2465,26 @@
       document.addEventListener('mouseup', onSelection, { signal });
       document.addEventListener('pointerdown', event => {
         if (popover && !popover.node.contains(event.target)) closePopover();
+        if (dossier && (!dossier.aiResumeMenu.hidden || !dossier.aiAgentMenu.hidden)) {
+          const target = event.target;
+          if (!dossier.aiResumeWrap.contains(target) && !dossier.aiAgentWrap.contains(target)) {
+            closeAiMenus(dossier);
+          }
+        }
       }, { capture: true, signal });
       document.addEventListener('keydown', event => {
-        if (event.key === 'Escape') closePopover();
+        if (event.key !== 'Escape') return;
+        if (dossier && !dossier.aiResumeMenu.hidden) {
+          closeAiMenus(dossier);
+          dossier.aiResumeBtn.focus();
+          return;
+        }
+        if (dossier && !dossier.aiAgentMenu.hidden) {
+          closeAiMenus(dossier);
+          dossier.aiAgentBtn.focus();
+          return;
+        }
+        closePopover();
       }, { signal });
       window.addEventListener('resize', () => { if (popover) positionPopover(popover); }, { signal });
       document.addEventListener('scroll', () => { if (popover && !popover.editing) closePopover(); }, { capture: true, signal });
@@ -1017,6 +2498,7 @@
   window.addEventListener('pagehide', stop);
   window.addEventListener('pageshow', syncRoute);
   chrome.storage.onChanged.addListener(onStorageChange);
+  chrome.runtime.onMessage.addListener(onRuntimeMessage);
   storage.get(VAULT_META_KEY).then(values => {
     if (!vaultMetaChanged) updateVaultReady(values[VAULT_META_KEY]);
   }, () => {
