@@ -142,52 +142,60 @@
       background: #EFEAE0; color: var(--record-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai {
-      display: inline-flex; align-items: center; gap: 4px;
+      display: inline-flex; align-items: center; gap: 5px;
       height: 26px; min-height: 26px; padding: 0 10px;
-      border-radius: 7px; font-size: 12px; font-weight: 600; line-height: 1;
+      border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1;
       white-space: nowrap; font-variant-numeric: tabular-nums;
-      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+      box-shadow: none;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai svg { opacity: 1; flex: none; }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle {
       background: #C63F1B; border-color: #C63F1B; color: #FFFFFF;
-      box-shadow: 0 2px 6px rgba(198, 63, 27, 0.22);
+      box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle:enabled:hover {
-      background: #B43615; border-color: #B43615;
-      box-shadow: 0 3px 9px rgba(198, 63, 27, 0.28);
+      background: #B43615; border-color: #B43615; color: #FFFFFF;
+      box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle[aria-expanded="true"] {
-      background: #A93212; border-color: #A93212;
-      box-shadow: 0 0 0 2px rgba(198, 63, 27, 0.18);
+      background: #EFEAE0; border-color: #DFD5C6; color: var(--record-ink);
+      box-shadow: none;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle[aria-expanded="true"]:enabled:hover {
+      background: #E8E1D5; border-color: #D4C8B6; color: var(--record-ink);
+      box-shadow: none;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle[aria-expanded="true"] svg {
+      opacity: 0.72;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-running {
-      background: #FFF4EE; border-color: #C63F1B; color: #C63F1B;
-      box-shadow: 0 1px 4px rgba(198, 63, 27, 0.12);
+      background: #FFF4EE; border-color: #E8B8A7; color: #C63F1B;
+      box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-running:enabled:hover {
-      background: #FDEAE0; border-color: #C63F1B;
+      background: #FDEAE0; border-color: #D99B86;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-strong {
-      background: #EDF7F1; border-color: #B7DEC5; color: #2A6B45;
+      background: #EDF7F1; border-color: #C5E2D0; color: #2A6B45; box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-strong:enabled:hover {
-      background: #E2F2E8; border-color: #8FC9A5;
+      background: #E2F2E8; border-color: #9ECEB0;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-stretch {
-      background: #FDF4E3; border-color: #EAD09E; color: #9A5B06;
+      background: #FDF4E3; border-color: #EAD09E; color: #9A5B06; box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-stretch:enabled:hover {
       background: #FAEAD0; border-color: #DFB974;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-caution {
-      background: #FDEEE9; border-color: #F0B8A7; color: #C63F1B;
+      background: #FDEEE9; border-color: #ECC0B2; color: #C63F1B; box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-caution:enabled:hover {
-      background: #FBE2DA; border-color: #E59B85;
+      background: #FBE2DA; border-color: #DF9E8A;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-jdonly {
-      background: #F3EFE9; border-color: #DDD4C8; color: #574E46;
+      background: #F3EFE9; border-color: #DDD4C8; color: #574E46; box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-jdonly:enabled:hover {
       background: #EAE4DB; border-color: #C8BCB0;
@@ -200,7 +208,7 @@
       font-size: 11px; font-weight: 600; opacity: 0.88;
     }
     .boss-job-helper-ai-btn-chevron {
-      font-size: 11px; opacity: 0.85;
+      font-size: 10px; opacity: 0.78;
     }
     .boss-job-helper-record-bar button:enabled:hover, .boss-job-helper-record-popover button:enabled:hover,
     .boss-job-helper-history-badge:hover { border-color: var(--record-accent); text-decoration: none; }
@@ -353,57 +361,72 @@
     }
     .boss-job-helper-record-drawer { display: grid; gap: 12px; border-top: 1px solid var(--record-rule); padding: 12px; }
     .boss-job-helper-ai-drawer {
-      display: flex; flex-direction: column; gap: 11px;
+      display: flex; flex-direction: column; gap: 10px;
       border-top: 1px solid var(--record-rule);
-      padding: 12px 14px 14px;
+      padding: 10px 12px 12px;
       background: var(--record-paper);
       border-bottom-left-radius: 10px; border-bottom-right-radius: 10px;
     }
     .boss-job-helper-ai-controls {
       display: flex; align-items: center; justify-content: space-between;
-      gap: 8px 10px; flex-wrap: wrap;
+      gap: 6px 10px; flex-wrap: wrap;
     }
-    .boss-job-helper-ai-pickers, .boss-job-helper-ai-actions {
+    .boss-job-helper-ai-pickers {
+      display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0;
+    }
+    .boss-job-helper-ai-actions {
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
+      margin-inline-start: auto;
     }
-    .boss-job-helper-ai-actions { margin-inline-start: auto; }
+    .boss-job-helper-ai-sep {
+      width: 1px; height: 12px; background: #E3DBD0; flex: none; margin: 0 2px;
+    }
     .boss-job-helper-ai-picker-wrap { position: relative; display: inline-flex; align-items: center; }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn {
       display: inline-flex; align-items: center; gap: 5px;
-      max-width: 210px; min-height: 28px; padding: 3px 10px;
-      border-radius: 999px; border: 1px solid #D5CBB9;
-      background: var(--record-white); color: var(--record-ink);
-      font-size: 12px; line-height: 1.3;
+      max-width: 210px; height: 26px; min-height: 26px; padding: 0 7px;
+      border-radius: 6px; border: 1px solid transparent;
+      background: transparent; color: var(--record-ink);
+      font-size: 12px; line-height: 1;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn:enabled:hover {
-      border-color: var(--record-muted); background: #FCFBF9;
+      background: #EFEAE0; border-color: transparent;
     }
-    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn[aria-expanded="true"] {
-      border-color: var(--record-accent); box-shadow: 0 0 0 2px rgba(198, 63, 27, 0.12);
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn[aria-expanded="true"],
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn[aria-expanded="true"]:enabled:hover {
+      background: #EFEAE0; border-color: #D9CFC0; box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-empty {
-      border-style: dashed; color: var(--record-muted);
+      border: 1px dashed #D5CBB9; color: var(--record-muted);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-empty:enabled:hover {
+      background: #EFEAE0; border-color: #C4B7A3; color: var(--record-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-warn {
-      background: #FDF4E3; border-color: #EAD09E; color: #9A5B06;
+      background: #FDF4E3; border-color: transparent; color: #9A5B06;
     }
-    .boss-job-helper-ai-picker-label { font-size: 11px; font-weight: 600; color: var(--record-muted); flex: none; }
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-warn:enabled:hover {
+      background: #FAEAD0; border-color: transparent;
+    }
+    .boss-job-helper-ai-picker-label { font-size: 11.5px; font-weight: 500; color: var(--record-muted); flex: none; }
+    .boss-job-helper-ai-picker-btn.is-warn .boss-job-helper-ai-picker-label { color: #9A5B06; opacity: 0.85; }
     .boss-job-helper-ai-picker-value {
       min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;
     }
-    .boss-job-helper-ai-picker-chevron { flex: none; font-size: 10px; opacity: 0.72; }
+    .boss-job-helper-ai-picker-chevron { flex: none; font-size: 10px; opacity: 0.65; }
     .boss-job-helper-ai-menu {
-      position: absolute; top: calc(100% + 6px); left: 0; z-index: 2147483640;
+      position: absolute; top: calc(100% + 5px); left: 0; z-index: 2147483640;
       width: 268px; max-width: min(310px, calc(100vw - 32px)); max-height: 264px;
       overflow-y: auto; overscroll-behavior: contain;
-      padding: 6px; background: var(--record-white);
-      border: 1px solid #D5CBB9; border-radius: 11px;
-      box-shadow: 0 4px 12px rgba(27,25,23,0.08), 0 14px 30px rgba(27,25,23,0.12);
+      padding: 4px; background: var(--record-white);
+      border: 1px solid #D9CFC0; border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(27,25,23,0.08), 0 12px 24px rgba(27,25,23,0.1);
       display: flex; flex-direction: column; gap: 2px;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-menu-item {
       width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      min-height: 30px; padding: 6px 9px; border: 0; border-radius: 8px;
+      min-height: 28px; padding: 5px 8px; border: 0; border-radius: 6px;
       background: transparent; color: var(--record-ink); text-align: left;
       font-size: 12.5px; line-height: 1.35;
     }
@@ -411,7 +434,7 @@
       background: #F2EDE4; border-color: transparent;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-menu-item.is-selected {
-      background: #FDEEE9;
+      background: #F6EFE6;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-menu-item.is-action {
       font-weight: 600; color: var(--record-accent); font-size: 12px;
@@ -428,134 +451,176 @@
     }
     .boss-job-helper-ai-menu-check { flex: none; font-size: 12px; font-weight: 700; color: var(--record-accent); }
     .boss-job-helper-ai-menu-divider { height: 1px; background: var(--record-rule); margin: 4px; }
-    .boss-job-helper-ai-menu-empty { padding: 7px 9px; font-size: 12px; line-height: 1.5; color: var(--record-muted); }
+    .boss-job-helper-ai-menu-empty { padding: 7px 8px; font-size: 12px; line-height: 1.5; color: var(--record-muted); }
     .boss-job-helper-ai-menu-notice {
-      padding: 6px 8px; margin-bottom: 4px; border-radius: 7px;
+      padding: 6px 8px; margin-bottom: 4px; border-radius: 6px;
       background: #FDF4E3; border: 1px solid #EAD09E; color: #9A5B06;
       font-size: 11.5px; line-height: 1.45; word-break: break-word;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-run-btn {
-      min-height: 28px; padding: 3px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+      display: inline-flex; align-items: center; justify-content: center;
+      height: 26px; min-height: 26px; padding: 0 12px;
+      border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1;
+      white-space: nowrap; box-shadow: none;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-secondary {
+      background: var(--record-white); border: 1px solid #DDD4C8; color: var(--record-ink); font-weight: 500;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-secondary:enabled:hover {
+      background: var(--record-white); border-color: var(--record-accent); color: var(--record-accent);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-stop {
-      background: #FFF4EE; border-color: #C63F1B; color: #C63F1B;
+      background: #FFF4EE; border: 1px solid #E8B8A7; color: #C63F1B;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-stop:enabled:hover {
-      background: #FDEAE0; border-color: #B43615;
+      background: #FDEAE0; border-color: #C63F1B;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-dashboard-btn {
-      min-height: 28px; padding: 3px 9px; border-radius: 8px; font-size: 12px;
-      color: var(--record-muted); background: var(--record-white); border-color: var(--record-rule); white-space: nowrap;
+      display: inline-flex; align-items: center;
+      height: 26px; min-height: 26px; padding: 0 7px;
+      border-radius: 6px; border: 1px solid transparent;
+      background: transparent; color: var(--record-muted);
+      font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
+      transition: background-color 0.14s ease, color 0.14s ease;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-dashboard-btn:enabled:hover {
-      color: var(--record-ink); border-color: var(--record-accent);
+      border-color: transparent; background: #EFEAE0; color: var(--record-ink);
     }
     .boss-job-helper-ai-body { display: flex; flex-direction: column; gap: 10px; }
+    .boss-job-helper-ai-body:empty { display: none; }
     .boss-job-helper-ai-progress-card {
-      padding: 11px 13px; border-radius: 10px;
-      background: var(--record-white); border: 1px solid #F0B8A7; border-left: 3px solid var(--record-accent);
+      border-top: 1px solid var(--record-rule);
+      padding: 10px 2px 2px;
+      background: transparent; border-radius: 0;
       display: flex; flex-direction: column; gap: 7px;
     }
     .boss-job-helper-ai-progress-top {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
     }
     .boss-job-helper-ai-progress-head {
-      display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--record-accent);
+      display: inline-flex; align-items: center; gap: 7px;
+      font-size: 12px; font-weight: 600; color: var(--record-ink);
       font-variant-numeric: tabular-nums;
     }
     .boss-job-helper-ai-progress-stage { font-size: 12px; color: var(--record-muted); }
     .boss-job-helper-ai-progress-track {
-      width: 100%; height: 4px; border-radius: 999px; background: var(--record-rule); overflow: hidden;
+      width: 100%; height: 2px; border-radius: 999px; background: #E6DFD3; overflow: hidden;
     }
     .boss-job-helper-ai-progress-fill {
       height: 100%; width: 16%; border-radius: 999px;
-      background: linear-gradient(90deg, #C63F1B 0%, #E06B47 100%);
+      background: #C63F1B;
       transition: width 0.35s ease;
     }
     .boss-job-helper-ai-progress-note { margin: 0; font-size: 11.5px; color: var(--record-muted); }
     .boss-job-helper-ai-banner {
       display: flex; align-items: center; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap;
-      padding: 8px 11px; border-radius: 9px; font-size: 12px; line-height: 1.5;
+      padding: 7px 10px; border-radius: 6px; font-size: 12px; line-height: 1.45;
     }
     .boss-job-helper-ai-banner.is-stale {
       background: #FDF4E3; border: 1px solid #EAD09E; color: #9A5B06;
     }
     .boss-job-helper-ai-banner.is-upgrade {
-      background: #EAF2FA; border: 1px solid #C5DAF0; color: #25588A;
+      background: #EEF4FA; border: 1px solid #C8DCF0; color: #25588A;
     }
     .boss-job-helper-ai-banner.is-error {
-      background: #FDEEE9; border: 1px solid #F0B8A7; color: #A63115;
+      background: #FCF0EC; border: 1px solid #ECC0B2; color: #A63115;
     }
     .boss-job-helper-ai-banner.is-muted {
-      background: #F3EFE9; border: 1px solid #DDD4C8; color: #574E46;
+      background: #F2EDE4; border: 1px solid #E2D9CC; color: #574E46;
     }
     .boss-job-helper-ai-banner-text { flex: 1; min-width: 180px; font-weight: 500; }
     .boss-job-helper-ai-banner-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .boss-job-helper-record-bar .boss-job-helper-ai-mini-btn {
-      min-height: 25px; padding: 2px 9px; border-radius: 7px; font-size: 12px; font-weight: 600; white-space: nowrap;
+      display: inline-flex; align-items: center; justify-content: center;
+      height: 25px; min-height: 25px; padding: 0 9px;
+      border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 1;
+      white-space: nowrap; box-shadow: none;
     }
-    .boss-job-helper-ai-notice-card {
-      padding: 13px 14px; border-radius: 10px;
-      background: var(--record-white); border: 1px solid var(--record-rule);
-      display: flex; flex-direction: column; align-items: flex-start; gap: 7px;
+    .boss-job-helper-record-bar .boss-job-helper-ai-mini-btn.boss-job-helper-record-primary {
+      font-weight: 600;
     }
-    .boss-job-helper-ai-notice-card.is-warn {
-      background: #FFFDF8; border-color: #EAD09E;
+    .boss-job-helper-ai-inline-notice {
+      border-top: 1px solid var(--record-rule);
+      padding: 9px 2px 0;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px 12px; flex-wrap: wrap;
     }
-    .boss-job-helper-ai-notice-title { font-size: 13px; font-weight: 700; color: var(--record-ink); }
-    .boss-job-helper-ai-notice-desc { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--record-muted); }
-    .boss-job-helper-ai-notice-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
-    .boss-job-helper-ai-result { display: flex; flex-direction: column; gap: 11px; }
-    .boss-job-helper-ai-hero {
-      padding: 12px 14px; border-radius: 10px;
-      background: var(--record-white); border: 1px solid var(--record-rule);
-      display: flex; flex-direction: column; gap: 7px;
+    .boss-job-helper-ai-inline-notice-text {
+      flex: 1 1 200px; margin: 0; font-size: 12px; line-height: 1.5; color: var(--record-muted);
     }
-    .boss-job-helper-ai-hero-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .boss-job-helper-ai-verdict-pill {
-      display: inline-flex; align-items: center; padding: 2px 10px;
-      border-radius: 999px; border: 1px solid transparent;
-      font-size: 12px; font-weight: 700; line-height: 1.35;
+    .boss-job-helper-ai-inline-notice-text strong {
+      font-weight: 600; color: var(--record-ink);
     }
-    .boss-job-helper-ai-verdict-pill.is-ai-strong { background: #EDF7F1; border-color: #B7DEC5; color: #2A6B45; }
-    .boss-job-helper-ai-verdict-pill.is-ai-stretch { background: #FDF4E3; border-color: #EAD09E; color: #9A5B06; }
-    .boss-job-helper-ai-verdict-pill.is-ai-caution { background: #FDEEE9; border-color: #F0B8A7; color: #C63F1B; }
-    .boss-job-helper-ai-verdict-pill.is-ai-jdonly { background: #F3EFE9; border-color: #DDD4C8; color: #574E46; }
+    .boss-job-helper-ai-inline-notice.is-warn .boss-job-helper-ai-inline-notice-text strong {
+      color: #9A5B06;
+    }
+    .boss-job-helper-ai-inline-notice-actions {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none;
+    }
+    .boss-job-helper-ai-result { display: flex; flex-direction: column; gap: 10px; }
+    .boss-job-helper-ai-sheet {
+      background: var(--record-white);
+      border: 1px solid var(--record-rule);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .boss-job-helper-ai-verdict-section { display: flex; flex-direction: column; gap: 6px; }
+    .boss-job-helper-ai-verdict-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .boss-job-helper-ai-verdict {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 13px; font-weight: 700; line-height: 1.3;
+      color: var(--verdict-color, #574E46);
+    }
+    .boss-job-helper-ai-verdict.is-ai-strong { --verdict-color: #2A6B45; }
+    .boss-job-helper-ai-verdict.is-ai-stretch { --verdict-color: #9A5B06; }
+    .boss-job-helper-ai-verdict.is-ai-caution { --verdict-color: #C63F1B; }
+    .boss-job-helper-ai-verdict.is-ai-jdonly { --verdict-color: #574E46; }
+    .boss-job-helper-ai-verdict-dot {
+      width: 7px; height: 7px; border-radius: 50%; flex: none;
+      background: var(--verdict-color, #574E46);
+    }
     .boss-job-helper-ai-mode-tag { font-size: 11.5px; color: var(--record-muted); font-weight: 500; }
-    .boss-job-helper-ai-summary { margin: 0; font-size: 13px; line-height: 1.62; color: var(--record-ink); }
-    .boss-job-helper-ai-block { display: flex; flex-direction: column; gap: 6px; }
-    .boss-job-helper-ai-block-title {
-      margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--record-muted);
+    .boss-job-helper-ai-summary { margin: 0; font-size: 13px; line-height: 1.62; color: #1B1917; }
+    .boss-job-helper-ai-inline-upgrade {
+      border-top: 1px solid #EFEAE0; padding-top: 9px; margin-top: 2px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+      font-size: 12px; color: var(--record-muted);
     }
-    .boss-job-helper-ai-pair-list { display: flex; flex-direction: column; gap: 7px; }
-    .boss-job-helper-ai-pair-card {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 12px;
-      padding: 10px 12px; border-radius: 9px;
-      background: var(--record-white); border: 1px solid var(--record-rule); border-left-width: 3px;
+    .boss-job-helper-ai-section {
+      border-top: 1px solid #EFEAE0; padding-top: 11px;
+      display: flex; flex-direction: column; gap: 5px;
     }
-    .boss-job-helper-ai-pair-card.is-evidence { border-left-color: #2A6B45; }
-    .boss-job-helper-ai-pair-card.is-gap { border-left-color: #9A5B06; }
+    .boss-job-helper-ai-section-title {
+      margin: 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--record-muted);
+    }
+    .boss-job-helper-ai-pair-list { display: flex; flex-direction: column; }
+    .boss-job-helper-ai-pair-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 6px 16px; padding: 8px 0;
+      border-top: 1px solid #F1ECE3;
+    }
+    .boss-job-helper-ai-pair-row:first-child { border-top: 0; padding-top: 2px; }
+    .boss-job-helper-ai-pair-row:last-child { padding-bottom: 0; }
     .boss-job-helper-ai-pair-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .boss-job-helper-ai-pair-label {
-      font-size: 11px; font-weight: 700; letter-spacing: 0.02em; color: var(--record-muted);
+      font-size: 11px; font-weight: 600; letter-spacing: 0.01em; color: var(--record-muted);
     }
     .boss-job-helper-ai-pair-label.is-ok { color: #2A6B45; }
     .boss-job-helper-ai-pair-label.is-warn { color: #9A5B06; }
     .boss-job-helper-ai-pair-text { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--record-ink); word-break: break-word; }
     .boss-job-helper-ai-bullet-list, .boss-job-helper-ai-risk-list {
-      margin: 0; padding: 9px 13px 9px 26px; border-radius: 9px;
-      background: var(--record-white); border: 1px solid var(--record-rule);
+      margin: 2px 0 0; padding: 0 0 0 16px;
       display: flex; flex-direction: column; gap: 5px;
       font-size: 12.5px; line-height: 1.55; color: var(--record-ink);
     }
-    .boss-job-helper-ai-risk-list {
-      background: #FFF9F7; border-color: #F0B8A7;
-    }
-    .boss-job-helper-ai-risk-list li::marker { color: var(--record-accent); }
+    .boss-job-helper-ai-bullet-list li::marker { color: #9A9084; }
+    .boss-job-helper-ai-risk-list li::marker { color: #C63F1B; }
     .boss-job-helper-ai-footer {
-      display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
-      padding-top: 7px; border-top: 1px solid var(--record-rule);
-      font-size: 11.5px; color: var(--record-muted); font-variant-numeric: tabular-nums;
+      border-top: 1px solid #EFEAE0; padding-top: 9px;
+      font-size: 11px; line-height: 1.4; color: var(--record-muted);
+      font-variant-numeric: tabular-nums;
     }
     .boss-job-helper-record-bar [hidden] { display: none !important; }
     .boss-job-helper-record-field { display: grid; gap: 4px; min-width: 0; font-weight: 600; }
@@ -643,11 +708,11 @@
     return node;
   }
 
-  function actionIcon(line) {
+  function actionIcon(line, size = 12) {
     const ns = 'http://www.w3.org/2000/svg';
     const icon = document.createElementNS(ns, 'svg');
-    icon.setAttribute('width', '12');
-    icon.setAttribute('height', '12');
+    icon.setAttribute('width', String(size));
+    icon.setAttribute('height', String(size));
     icon.setAttribute('viewBox', '0 0 16 16');
     icon.setAttribute('aria-hidden', 'true');
     icon.setAttribute('fill', 'none');
@@ -658,23 +723,6 @@
     const path = document.createElementNS(ns, 'path');
     path.setAttribute('d', line);
     icon.append(path);
-    return icon;
-  }
-
-  function sparkleIcon() {
-    const ns = 'http://www.w3.org/2000/svg';
-    const icon = document.createElementNS(ns, 'svg');
-    icon.setAttribute('width', '13');
-    icon.setAttribute('height', '13');
-    icon.setAttribute('viewBox', '0 0 16 16');
-    icon.setAttribute('aria-hidden', 'true');
-    icon.setAttribute('fill', 'currentColor');
-    const main = document.createElementNS(ns, 'path');
-    main.setAttribute('d', 'M7.2 1.6L8.75 6.05L13.2 7.6L8.75 9.15L7.2 13.6L5.65 9.15L1.2 7.6L5.65 6.05Z');
-    const accent = document.createElementNS(ns, 'path');
-    accent.setAttribute('d', 'M12.6 1.8L13.1 3.3L14.6 3.8L13.1 4.3L12.6 5.8L12.1 4.3L10.6 3.8L12.1 3.3Z');
-    accent.setAttribute('opacity', '0.82');
-    icon.append(main, accent);
     return icon;
   }
 
@@ -962,9 +1010,9 @@
     const run = activeRuns.get(dossier.id);
     if (!run) return;
     const sec = formatElapsedSec(run.startedAt);
-    dossier.aiBtnLabel.textContent = `AI 诊断中 ${sec}s`;
+    dossier.aiBtnLabel.textContent = `诊断中 ${sec}s`;
     if (dossier.aiProgressTitle?.isConnected) {
-      dossier.aiProgressTitle.textContent = `正在分析（${sec}s）…`;
+      dossier.aiProgressTitle.textContent = `正在分析 · ${sec}s`;
     }
     if (dossier.aiProgressFill?.isConnected) {
       dossier.aiProgressFill.style.width = `${computeProgressPercent(run)}%`;
@@ -1319,7 +1367,7 @@
     }
     view.aiDrawer.hidden = !open;
     view.aiMatch.setAttribute('aria-expanded', String(open));
-    view.aiBtnChevron.textContent = open ? ' ▴' : ' ▾';
+    view.aiBtnChevron.textContent = open ? '▴' : '▾';
     schedule();
   }
 
@@ -1654,20 +1702,17 @@
     const head = element('div', 'boss-job-helper-ai-progress-head');
     const dot = element('span', 'boss-job-helper-ai-pulse');
     dot.setAttribute('aria-hidden', 'true');
-    const title = element('span', '', `正在分析（${formatElapsedSec(run.startedAt)}s）…`);
+    const title = element('span', '', `正在分析 · ${formatElapsedSec(run.startedAt)}s`);
     head.append(dot, title);
-    const stopBtn = button(run.stopping ? '正在停止…' : '停止', 'boss-job-helper-ai-mini-btn boss-job-helper-ai-run-btn is-stop');
-    stopBtn.disabled = Boolean(run.stopping);
-    stopBtn.addEventListener('click', () => cancelAiMatch(view.id));
-    top.append(head, stopBtn);
+    const stageText = element('span', 'boss-job-helper-ai-progress-stage', formatStageText(run));
+    top.append(head, stageText);
 
-    const stageText = element('div', 'boss-job-helper-ai-progress-stage', formatStageText(run));
     const track = element('div', 'boss-job-helper-ai-progress-track');
     const fill = element('div', 'boss-job-helper-ai-progress-fill');
     fill.style.width = `${computeProgressPercent(run)}%`;
     track.append(fill);
-    const note = element('p', 'boss-job-helper-ai-progress-note', '切换浏览其他岗位不会中断诊断，切回后即可继续查看进度或结果。');
-    card.append(top, stageText, track, note);
+    const note = element('p', 'boss-job-helper-ai-progress-note', '切到其他岗位不会中断，切回即可查看结果。');
+    card.append(top, track, note);
 
     view.aiProgressTitle = title;
     view.aiProgressFill = fill;
@@ -1685,7 +1730,7 @@
       actions.append(retry);
     }
     if (!isCancelled) {
-      const manual = button('去看板使用手动模式 ↗', 'boss-job-helper-ai-mini-btn');
+      const manual = button('看板手动模式 ↗', 'boss-job-helper-ai-mini-btn');
       manual.addEventListener('click', () => openDashboardForAi(view));
       actions.append(manual);
     }
@@ -1695,83 +1740,73 @@
 
   function buildAiEdgeNotice(view) {
     if (view.aiPreparing || (aiContext.detecting && !aiContext.agentsLoaded)) {
-      const card = element('div', 'boss-job-helper-ai-notice-card');
-      card.append(
-        element('div', 'boss-job-helper-ai-notice-title', '正在准备 AI 匹配诊断…'),
-        element('p', 'boss-job-helper-ai-notice-desc', '正在同步岗位 JD 并检测本机 CLI Agent 与简历档案。'),
-      );
-      return card;
+      const row = element('div', 'boss-job-helper-ai-inline-notice');
+      row.append(element('p', 'boss-job-helper-ai-inline-notice-text', '正在检测本机 Agent 与简历档案…'));
+      return row;
     }
 
     const available = getAvailableAgents();
     const selectedResume = getSelectedResume();
     if (aiContext.hostOutdated) {
-      const card = element('div', 'boss-job-helper-ai-notice-card is-warn');
+      const row = element('div', 'boss-job-helper-ai-inline-notice is-warn');
       const ver = aiContext.hostVersion ? `（当前 ${aiContext.hostVersion}，需 ≥ 2.1）` : '';
-      card.append(
-        element('div', 'boss-job-helper-ai-notice-title', '本地桥接版本过旧'),
-        element('p', 'boss-job-helper-ai-notice-desc', `当前本地桥接不支持本页直接调用 Agent${ver}。请在扩展根目录重跑安装脚本更新桥接，或先前往看板使用手动模式。`),
+      const text = element('p', 'boss-job-helper-ai-inline-notice-text');
+      text.append(
+        element('strong', '', '本地桥接需升级'),
+        document.createTextNode(`${ver} · 请重跑安装脚本更新，或先去看板使用手动模式。`),
       );
-      const actions = element('div', 'boss-job-helper-ai-notice-actions');
-      const manualBtn = button('去看板使用手动模式 ↗', 'boss-job-helper-record-primary');
-      manualBtn.addEventListener('click', () => openDashboardForAi(view));
-      const redetectBtn = button('重新检测');
+      const actions = element('div', 'boss-job-helper-ai-inline-notice-actions');
+      const redetectBtn = button('重新检测', 'boss-job-helper-ai-mini-btn');
       redetectBtn.disabled = aiContext.detecting;
       redetectBtn.addEventListener('click', () => detectCopilotAgents(true));
-      actions.append(manualBtn, redetectBtn);
-      card.append(actions);
-      return card;
+      const manualBtn = button('看板手动模式 ↗', 'boss-job-helper-ai-mini-btn boss-job-helper-record-primary');
+      manualBtn.addEventListener('click', () => openDashboardForAi(view));
+      actions.append(redetectBtn, manualBtn);
+      row.append(text, actions);
+      return row;
     }
 
     if (!available.length) {
-      const card = element('div', 'boss-job-helper-ai-notice-card');
-      card.append(
-        element('div', 'boss-job-helper-ai-notice-title', '未检测到可用本地 CLI Agent'),
-        element('p', 'boss-job-helper-ai-notice-desc', '未发现本机可用的 agy / claude / codex / opencode / gemini CLI（或本地桥接未连接）。你可以前往看板一键复制提示词，使用任意大模型手动模式完成诊断。'),
+      const row = element('div', 'boss-job-helper-ai-inline-notice');
+      const text = element('p', 'boss-job-helper-ai-inline-notice-text');
+      text.append(
+        element('strong', '', '未检测到本地 CLI'),
+        document.createTextNode(' · 未发现可用本机 Agent，可在看板一键复制提示词手动诊断。'),
       );
-      const actions = element('div', 'boss-job-helper-ai-notice-actions');
-      const manualBtn = button('去看板使用手动模式 ↗', 'boss-job-helper-record-primary');
-      manualBtn.addEventListener('click', () => openDashboardForAi(view));
-      const redetectBtn = button('重新检测');
-      redetectBtn.disabled = aiContext.detecting;
-      redetectBtn.addEventListener('click', () => detectCopilotAgents(true));
-      actions.append(manualBtn, redetectBtn);
+      const actions = element('div', 'boss-job-helper-ai-inline-notice-actions');
       if (!selectedResume) {
-        const importBtn = button('去导入简历 PDF ↗');
+        const importBtn = button('导入简历 PDF ↗', 'boss-job-helper-ai-mini-btn');
         importBtn.addEventListener('click', openBossResumePage);
         actions.append(importBtn);
       }
-      card.append(actions);
-      return card;
+      const redetectBtn = button('重新检测', 'boss-job-helper-ai-mini-btn');
+      redetectBtn.disabled = aiContext.detecting;
+      redetectBtn.addEventListener('click', () => detectCopilotAgents(true));
+      const manualBtn = button('看板手动模式 ↗', 'boss-job-helper-ai-mini-btn boss-job-helper-record-primary');
+      manualBtn.addEventListener('click', () => openDashboardForAi(view));
+      actions.append(redetectBtn, manualBtn);
+      row.append(text, actions);
+      return row;
     }
 
     if (!selectedResume) {
-      const card = element('div', 'boss-job-helper-ai-notice-card');
-      card.append(
-        element('div', 'boss-job-helper-ai-notice-title', '尚未导入个人简历 PDF'),
-        element('p', 'boss-job-helper-ai-notice-desc', '导入个人简历后即可基于真实项目与技能生成匹配证据和缺口应对；也可以先仅分析当前岗位 JD 拆解核心诉求与风险。'),
+      const row = element('div', 'boss-job-helper-ai-inline-notice');
+      const text = element('p', 'boss-job-helper-ai-inline-notice-text');
+      text.append(
+        element('strong', '', '尚未导入简历 PDF'),
+        document.createTextNode(' · 导入后可结合个人经历诊断，或先仅拆解当前 JD。'),
       );
-      const actions = element('div', 'boss-job-helper-ai-notice-actions');
-      const importBtn = button('去导入简历 PDF ↗', 'boss-job-helper-record-primary');
-      importBtn.addEventListener('click', openBossResumePage);
-      const jdOnlyBtn = button('仅分析 JD（不结合简历）');
+      const actions = element('div', 'boss-job-helper-ai-inline-notice-actions');
+      const jdOnlyBtn = button('仅分析 JD', 'boss-job-helper-ai-mini-btn');
       jdOnlyBtn.addEventListener('click', event => { if (event.isTrusted) startAiMatch(view, { mode: 'jd_only' }); });
-      actions.append(importBtn, jdOnlyBtn);
-      card.append(actions);
-      return card;
+      const importBtn = button('导入简历 PDF ↗', 'boss-job-helper-ai-mini-btn boss-job-helper-record-primary');
+      importBtn.addEventListener('click', openBossResumePage);
+      actions.append(jdOnlyBtn, importBtn);
+      row.append(text, actions);
+      return row;
     }
 
-    const card = element('div', 'boss-job-helper-ai-notice-card');
-    card.append(
-      element('div', 'boss-job-helper-ai-notice-title', '尚未生成 AI 匹配诊断'),
-      element('p', 'boss-job-helper-ai-notice-desc', `将结合「${selectedResume.fileName || '当前简历'}」与当前岗位 JD，输出匹配档位、核心匹配证据、关键缺口与风险提示。`),
-    );
-    const actions = element('div', 'boss-job-helper-ai-notice-actions');
-    const runBtn = button('开始诊断', 'boss-job-helper-record-primary');
-    runBtn.addEventListener('click', event => { if (event.isTrusted) startAiMatch(view, { mode: 'resume_jd' }); });
-    actions.append(runBtn);
-    card.append(actions);
-    return card;
+    return null;
   }
 
   function buildAiResultView(view, match, staleInfo, canRun) {
@@ -1799,30 +1834,36 @@
       wrap.append(banner);
     }
 
-    const hero = element('div', 'boss-job-helper-ai-hero');
-    const heroTop = element('div', 'boss-job-helper-ai-hero-top');
+    const sheetNode = element('div', 'boss-job-helper-ai-sheet');
+
+    const verdictSection = element('div', 'boss-job-helper-ai-verdict-section');
+    const verdictHead = element('div', 'boss-job-helper-ai-verdict-head');
     const verdictInfo = aiVerdicts[match.verdict] || aiVerdicts.jd_only;
-    heroTop.append(element('span', `boss-job-helper-ai-verdict-pill ${verdictInfo[1]}`, verdictInfo[0]));
+    const verdictEl = element('span', `boss-job-helper-ai-verdict ${verdictInfo[1]}`);
+    const verdictDot = element('span', 'boss-job-helper-ai-verdict-dot');
+    verdictDot.setAttribute('aria-hidden', 'true');
+    verdictEl.append(verdictDot, document.createTextNode(verdictInfo[0]));
+    verdictHead.append(verdictEl);
     if (match.mode === 'jd_only') {
-      heroTop.append(element('span', 'boss-job-helper-ai-mode-tag', '仅分析 JD（未结合简历）'));
+      verdictHead.append(element('span', 'boss-job-helper-ai-mode-tag', '仅分析 JD'));
     }
-    hero.append(heroTop, element('p', 'boss-job-helper-ai-summary', match.summary || ''));
+    verdictSection.append(verdictHead, element('p', 'boss-job-helper-ai-summary', match.summary || ''));
     if (match.mode === 'jd_only' && !selectedResume) {
-      const hint = element('div', 'boss-job-helper-ai-banner is-muted');
-      hint.append(element('span', 'boss-job-helper-ai-banner-text', '导入 PDF 简历后可升级为结合个人经历的个性化诊断。'));
-      const importBtn = button('去导入简历 PDF ↗', 'boss-job-helper-ai-mini-btn');
+      const hint = element('div', 'boss-job-helper-ai-inline-upgrade');
+      hint.append(element('span', '', '导入 PDF 简历后可升级为结合个人经历的个性化诊断。'));
+      const importBtn = button('导入简历 PDF ↗', 'boss-job-helper-ai-mini-btn');
       importBtn.addEventListener('click', openBossResumePage);
       hint.append(importBtn);
-      hero.append(hint);
+      verdictSection.append(hint);
     }
-    wrap.append(hero);
+    sheetNode.append(verdictSection);
 
     if (match.mode === 'resume_jd' && Array.isArray(match.highlights) && match.highlights.length > 0) {
-      const sec = element('div', 'boss-job-helper-ai-block');
-      sec.append(element('h4', 'boss-job-helper-ai-block-title', '核心匹配证据'));
+      const sec = element('div', 'boss-job-helper-ai-section');
+      sec.append(element('h4', 'boss-job-helper-ai-section-title', '匹配证据'));
       const list = element('div', 'boss-job-helper-ai-pair-list');
       for (const item of match.highlights) {
-        const card = element('div', 'boss-job-helper-ai-pair-card is-evidence');
+        const row = element('div', 'boss-job-helper-ai-pair-row');
         const left = element('div', 'boss-job-helper-ai-pair-col');
         left.append(
           element('span', 'boss-job-helper-ai-pair-label', 'JD 要求'),
@@ -1833,28 +1874,28 @@
           element('span', 'boss-job-helper-ai-pair-label is-ok', '简历证据'),
           element('p', 'boss-job-helper-ai-pair-text', item.evidence || ''),
         );
-        card.append(left, right);
-        list.append(card);
+        row.append(left, right);
+        list.append(row);
       }
       sec.append(list);
-      wrap.append(sec);
+      sheetNode.append(sec);
     } else if (Array.isArray(match.coreRequirements) && match.coreRequirements.length > 0) {
-      const sec = element('div', 'boss-job-helper-ai-block');
-      sec.append(element('h4', 'boss-job-helper-ai-block-title', '核心岗位诉求'));
+      const sec = element('div', 'boss-job-helper-ai-section');
+      sec.append(element('h4', 'boss-job-helper-ai-section-title', '核心诉求'));
       const list = element('ul', 'boss-job-helper-ai-bullet-list');
       for (const req of match.coreRequirements) {
         list.append(element('li', '', req));
       }
       sec.append(list);
-      wrap.append(sec);
+      sheetNode.append(sec);
     }
 
     if (match.mode === 'resume_jd' && Array.isArray(match.gaps) && match.gaps.length > 0) {
-      const sec = element('div', 'boss-job-helper-ai-block');
-      sec.append(element('h4', 'boss-job-helper-ai-block-title', '关键缺口与应对'));
+      const sec = element('div', 'boss-job-helper-ai-section');
+      sec.append(element('h4', 'boss-job-helper-ai-section-title', '缺口与应对'));
       const list = element('div', 'boss-job-helper-ai-pair-list');
       for (const item of match.gaps) {
-        const card = element('div', 'boss-job-helper-ai-pair-card is-gap');
+        const row = element('div', 'boss-job-helper-ai-pair-row');
         const left = element('div', 'boss-job-helper-ai-pair-col');
         left.append(
           element('span', 'boss-job-helper-ai-pair-label is-warn', '能力缺口'),
@@ -1862,41 +1903,40 @@
         );
         const right = element('div', 'boss-job-helper-ai-pair-col');
         right.append(
-          element('span', 'boss-job-helper-ai-pair-label', '沟通 / 面试应对'),
+          element('span', 'boss-job-helper-ai-pair-label', '应对思路'),
           element('p', 'boss-job-helper-ai-pair-text', item.mitigation || ''),
         );
-        card.append(left, right);
-        list.append(card);
+        row.append(left, right);
+        list.append(row);
       }
       sec.append(list);
-      wrap.append(sec);
+      sheetNode.append(sec);
     }
 
     if (Array.isArray(match.risks) && match.risks.length > 0) {
-      const sec = element('div', 'boss-job-helper-ai-block');
-      sec.append(element('h4', 'boss-job-helper-ai-block-title', '风险与关注点'));
+      const sec = element('div', 'boss-job-helper-ai-section');
+      sec.append(element('h4', 'boss-job-helper-ai-section-title', '风险提示'));
       const list = element('ul', 'boss-job-helper-ai-risk-list');
       for (const risk of match.risks) {
         list.append(element('li', '', risk));
       }
       sec.append(list);
-      wrap.append(sec);
+      sheetNode.append(sec);
     }
 
     const footerParts = [];
-    if (match.mode === 'jd_only') footerParts.push('模式：仅分析 JD（未结合简历）');
-    else if (match.resumeFileName) footerParts.push(`简历：${match.resumeFileName}`);
-    if (match.agentLabel) footerParts.push(`来源：${match.agentLabel}`);
+    if (match.mode === 'jd_only') footerParts.push('仅分析 JD');
+    else if (match.resumeFileName) footerParts.push(match.resumeFileName);
+    if (match.agentLabel) footerParts.push(match.agentLabel);
     if (match.generatedAt && typeof formatDateTime === 'function') {
       const formatted = formatDateTime(match.generatedAt);
-      if (formatted) footerParts.push(`生成于 ${formatted}`);
+      if (formatted) footerParts.push(formatted);
     }
     if (footerParts.length) {
-      const footer = element('div', 'boss-job-helper-ai-footer');
-      for (const part of footerParts) footer.append(element('span', '', part));
-      wrap.append(footer);
+      sheetNode.append(element('div', 'boss-job-helper-ai-footer', footerParts.join(' · ')));
     }
 
+    wrap.append(sheetNode);
     return wrap;
   }
 
@@ -1908,16 +1948,24 @@
     const err = aiErrors.get(view.id) || null;
     const match = record?.ai?.match || null;
     const agent = getSelectedAgent();
+    const selectedResume = getSelectedResume();
     const canRun = Boolean(vaultReady && session?.ready && agent && !aiContext.hostOutdated && !aiContext.detecting);
+    const canRunDirect = Boolean(canRun && !view.aiPreparing && (selectedResume || match));
 
     if (run) {
+      view.aiRunBtn.hidden = false;
       view.aiRunBtn.textContent = run.stopping ? '正在停止…' : '停止';
       view.aiRunBtn.className = 'boss-job-helper-ai-run-btn is-stop';
       view.aiRunBtn.disabled = Boolean(run.stopping);
+    } else if (!canRunDirect) {
+      view.aiRunBtn.hidden = true;
     } else {
+      view.aiRunBtn.hidden = false;
       view.aiRunBtn.textContent = match ? '重新诊断' : '开始诊断';
-      view.aiRunBtn.className = 'boss-job-helper-ai-run-btn boss-job-helper-record-primary';
-      view.aiRunBtn.disabled = !canRun || pending.has(view.id);
+      view.aiRunBtn.className = match
+        ? 'boss-job-helper-ai-run-btn is-secondary'
+        : 'boss-job-helper-ai-run-btn boss-job-helper-record-primary';
+      view.aiRunBtn.disabled = pending.has(view.id);
     }
 
     const bodySig = JSON.stringify([
@@ -1943,7 +1991,8 @@
     if (match) {
       nodes.push(buildAiResultView(view, match, staleInfo, canRun));
     } else if (!run) {
-      nodes.push(buildAiEdgeNotice(view));
+      const notice = buildAiEdgeNotice(view);
+      if (notice) nodes.push(notice);
     }
     view.aiBody.replaceChildren(...nodes);
   }
@@ -2162,11 +2211,11 @@
     const aiBtnPulse = element('span', 'boss-job-helper-ai-pulse');
     aiBtnPulse.setAttribute('aria-hidden', 'true');
     aiBtnPulse.hidden = true;
-    const aiBtnIcon = sparkleIcon();
-    const aiBtnLabel = element('span', 'boss-job-helper-ai-btn-label', 'AI 匹配诊断');
+    const aiBtnIcon = actionIcon('M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z', 13);
+    const aiBtnLabel = element('span', 'boss-job-helper-ai-btn-label', '匹配诊断');
     const aiBtnStale = element('span', 'boss-job-helper-ai-btn-stale');
     aiBtnStale.hidden = true;
-    const aiBtnChevron = element('span', 'boss-job-helper-ai-btn-chevron', ' ▾');
+    const aiBtnChevron = element('span', 'boss-job-helper-ai-btn-chevron', '▾');
     aiBtnChevron.setAttribute('aria-hidden', 'true');
     aiMatch.append(aiBtnPulse, aiBtnIcon, aiBtnLabel, aiBtnStale, aiBtnChevron);
 
@@ -2222,12 +2271,14 @@
     aiAgentMenu.hidden = true;
     aiAgentWrap.append(aiAgentBtn, aiAgentMenu);
 
-    aiPickers.append(aiResumeWrap, aiAgentWrap);
+    const aiSep = element('span', 'boss-job-helper-ai-sep');
+    aiSep.setAttribute('aria-hidden', 'true');
+    aiPickers.append(aiResumeWrap, aiSep, aiAgentWrap);
 
     const aiActions = element('div', 'boss-job-helper-ai-actions');
+    const aiDashboardBtn = button('看板 / 手动 ↗', 'boss-job-helper-ai-dashboard-btn');
     const aiRunBtn = button('开始诊断', 'boss-job-helper-ai-run-btn boss-job-helper-record-primary');
-    const aiDashboardBtn = button('去看板看提纲 / 手动模式 ↗', 'boss-job-helper-ai-dashboard-btn');
-    aiActions.append(aiRunBtn, aiDashboardBtn);
+    aiActions.append(aiDashboardBtn, aiRunBtn);
     aiControls.append(aiPickers, aiActions);
 
     const aiBody = element('div', 'boss-job-helper-ai-body');
@@ -2380,12 +2431,12 @@
     const open = !view.aiDrawer.hidden;
 
     let stateClass = 'is-ai-idle';
-    let label = 'AI 匹配诊断';
-    let tooltip = '展开 AI 匹配诊断';
+    let label = '匹配诊断';
+    let tooltip = '展开匹配诊断';
 
     if (run) {
       stateClass = 'is-ai-running';
-      label = `AI 诊断中 ${formatElapsedSec(run.startedAt)}s`;
+      label = `诊断中 ${formatElapsedSec(run.startedAt)}s`;
       tooltip = `${formatStageText(run)} · 点击展开进度或停止`;
     } else if (match) {
       const verdict = aiVerdicts[match.verdict] || aiVerdicts.jd_only;
@@ -2403,7 +2454,7 @@
       view.aiBtnLabel.textContent = label;
       view.aiBtnStale.hidden = !stale;
       view.aiBtnStale.textContent = stale ? ' · 待更新' : '';
-      view.aiBtnChevron.textContent = open ? ' ▴' : ' ▾';
+      view.aiBtnChevron.textContent = open ? '▴' : '▾';
       view.aiMatch.title = tooltip;
       view.aiMatch.setAttribute('aria-label', stale ? `${label} · ${tooltip}` : label);
     }
