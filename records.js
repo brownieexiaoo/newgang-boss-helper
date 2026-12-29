@@ -79,27 +79,42 @@
     .boss-job-helper-record-row, .boss-job-helper-record-actions, .boss-job-helper-record-pills {
       display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
     }
-    .boss-job-helper-record-row { gap: 6px; padding: 8px 10px; }
+    .boss-job-helper-record-row {
+      justify-content: space-between; gap: 8px 10px; padding: 8px 12px;
+    }
+    .boss-job-helper-record-head-left, .boss-job-helper-record-head-actions {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0;
+    }
+    .boss-job-helper-record-head-actions { margin-inline-start: auto; }
+    .boss-job-helper-stage-row {
+      display: flex; align-items: center; gap: 8px; padding: 6px 12px 8px;
+      border-top: 1px solid #EFEAE0; background: rgba(255, 255, 255, 0.45);
+      border-bottom-left-radius: 10px; border-bottom-right-radius: 10px;
+      min-width: 0;
+    }
+    .boss-job-helper-stage-label {
+      font-size: 11.5px; font-weight: 600; color: var(--record-muted);
+      white-space: nowrap; flex: none;
+    }
     .boss-job-helper-record-brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; white-space: nowrap; }
     .boss-job-helper-record-brand::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--record-accent); }
     .boss-job-helper-record-pills { gap: 4px; }
     .boss-job-helper-record-pills:not(:has(> :not([hidden]))) { display: none; }
-    .boss-job-helper-record-divider { width: 1px; height: 16px; background: var(--record-rule); flex: none; margin: 0 2px; }
+    .boss-job-helper-record-divider { width: 1px; height: 15px; background: var(--record-rule); flex: none; margin: 0 2px; }
     .boss-job-helper-record-bar :is(button, input, textarea), .boss-job-helper-record-popover :is(button, input:not([type=radio])),
     .boss-job-helper-history-badge { border: 1px solid var(--record-rule); border-radius: 8px; font: inherit;
       font-size: 13px; line-height: 1.5; color: var(--record-ink); background: var(--record-white); }
     .boss-job-helper-record-bar button, .boss-job-helper-record-popover button, .boss-job-helper-history-badge {
       min-height: 28px; padding: 3px 8px; cursor: pointer; }
-    .boss-job-helper-record-row > button { display: inline-flex; align-items: center; gap: 4px; }
-    .boss-job-helper-record-row > button svg { flex: none; opacity: 0.72; }
-    .boss-job-helper-record-row > .boss-job-helper-record-toggle,
-    .boss-job-helper-record-row > .boss-job-helper-record-dashboard { color: var(--record-muted); }
-    .boss-job-helper-record-row > .boss-job-helper-record-toggle:enabled:hover,
-    .boss-job-helper-record-row > .boss-job-helper-record-dashboard:enabled:hover { color: var(--record-ink); }
+    .boss-job-helper-record-head-actions > button { display: inline-flex; align-items: center; gap: 4px; }
+    .boss-job-helper-record-head-actions > button svg { flex: none; opacity: 0.72; }
+    .boss-job-helper-record-head-actions > .boss-job-helper-record-toggle,
+    .boss-job-helper-record-head-actions > .boss-job-helper-record-dashboard { color: var(--record-muted); font-size: 12.5px; }
+    .boss-job-helper-record-head-actions > .boss-job-helper-record-toggle:enabled:hover,
+    .boss-job-helper-record-head-actions > .boss-job-helper-record-dashboard:enabled:hover { color: var(--record-ink); }
     .boss-job-helper-record-bar .boss-job-helper-record-ai {
-      margin-inline-start: auto;
       display: inline-flex; align-items: center; gap: 5px;
-      min-height: 30px; padding: 3px 12px;
+      min-height: 28px; padding: 3px 11px;
       border-radius: 999px; font-size: 12.5px; font-weight: 600; line-height: 1.3;
       white-space: nowrap; font-variant-numeric: tabular-nums;
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
@@ -159,11 +174,11 @@
       font-size: 11px; opacity: 0.85;
     }
     .boss-job-helper-stage-pills {
-      display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin;
-      padding: 4px; margin: -4px;
+      display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin;
+      padding: 2px 0;
     }
     .boss-job-helper-stage-pills button {
-      flex: none; min-height: 26px; padding: 2px 7px; border-radius: 999px; font-size: 12px; white-space: nowrap;
+      flex: none; min-height: 25px; padding: 2px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap;
     }
     .boss-job-helper-stage-pills button[aria-checked="true"] {
       background: var(--record-accent); border-color: var(--record-accent); color: var(--record-white); font-weight: 600;
@@ -1786,7 +1801,7 @@
     const bar = element('section', 'boss-job-helper-record-bar');
     bar.setAttribute('aria-label', '新岗 · 岗位档案');
     const row = element('div', 'boss-job-helper-record-row');
-    const brand = element('span', 'boss-job-helper-record-brand', '档案');
+    const brand = element('span', 'boss-job-helper-record-brand', '新岗档案');
     brand.title = '新岗 · 岗位档案';
     const stagePills = element('div', 'boss-job-helper-stage-pills');
     stagePills.setAttribute('role', 'radiogroup');
@@ -1836,7 +1851,14 @@
     toggle.append(actionIcon('M4 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1ZM6 6h4M6 9h4'), toggleLabel);
     const dashboard = button('看板', 'boss-job-helper-record-dashboard');
     dashboard.prepend(actionIcon('M3 3h10v10H3zM6.5 3v10M9.5 3v10'));
-    row.append(brand, stagePills, pills, aiMatch, divider, toggle, dashboard);
+    const headLeft = element('div', 'boss-job-helper-record-head-left');
+    headLeft.append(brand, pills);
+    const headActions = element('div', 'boss-job-helper-record-head-actions');
+    headActions.append(aiMatch, divider, toggle, dashboard);
+    row.append(headLeft, headActions);
+
+    const stageRow = element('div', 'boss-job-helper-stage-row');
+    stageRow.append(element('span', 'boss-job-helper-stage-label', '进度'), stagePills);
 
     const aiDrawer = element('div', 'boss-job-helper-ai-drawer');
     aiDrawer.id = 'boss-job-helper-ai-drawer';
@@ -1919,7 +1941,7 @@
       field('面试与笔试笔记', memo, '记录岗位匹配点、笔试重点、反问问题…'), actions, annotations);
     const status = element('p', 'boss-job-helper-record-status');
     status.setAttribute('role', 'status');
-    bar.append(row, aiDrawerHost, drawer, status);
+    bar.append(row, stageRow, aiDrawerHost, drawer, status);
 
     const view = {
       id, bar, stagePills, stageButtons, count, hasMemo,
