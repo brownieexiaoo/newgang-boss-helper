@@ -550,6 +550,324 @@ textarea {
   font-size: 9.5px;
 }
 
+/* ---- Local Vault Auto-Persist Status Strip ---- */
+
+.vault-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 4px 14px;
+  background: var(--card-warm);
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ink-2);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.vault-status-bar.is-ok {
+  background: var(--card-warm);
+  color: var(--ink-2);
+}
+
+.vault-status-bar.is-syncing {
+  background: rgba(254, 243, 226, 0.55);
+  border-bottom-color: rgba(163, 106, 8, 0.14);
+  color: #7A4E06;
+}
+
+.vault-status-bar.is-warn {
+  background: rgba(254, 243, 226, 0.72);
+  border-bottom-color: rgba(163, 106, 8, 0.18);
+  color: #7A4E06;
+}
+
+.vault-status-bar.is-error {
+  background: rgba(252, 236, 230, 0.74);
+  border-bottom-color: rgba(198, 63, 27, 0.18);
+  color: #9E2C10;
+}
+
+.vault-status-bar.is-unbound {
+  background: var(--card-warm);
+  color: var(--ink-3);
+}
+
+.vault-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--border-strong);
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.vault-status-bar.is-ok .vault-status-dot {
+  background: #35734D;
+  box-shadow: 0 0 0 2.5px rgba(53, 115, 77, 0.15);
+}
+
+.vault-status-bar.is-syncing .vault-status-dot {
+  background: #A36A08;
+  box-shadow: 0 0 0 0 rgba(163, 106, 8, 0.38);
+  animation: dot-pulse-amber 1.8s ease-in-out infinite;
+}
+
+.vault-status-bar.is-warn .vault-status-dot {
+  background: #A36A08;
+  box-shadow: 0 0 0 2.5px rgba(163, 106, 8, 0.18);
+}
+
+.vault-status-bar.is-error .vault-status-dot {
+  background: #C63F1B;
+  box-shadow: 0 0 0 2.5px rgba(198, 63, 27, 0.16);
+}
+
+.vault-status-bar.is-unbound .vault-status-dot {
+  background: #B5ACA0;
+}
+
+.vault-status-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-status-action {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.vault-status-action:hover:not(:disabled) {
+  background: var(--subtle);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.vault-status-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.vault-status-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vault-status-bar.is-ok .vault-status-action {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-2);
+}
+
+.vault-status-bar.is-ok .vault-status-action:hover:not(:disabled) {
+  background: var(--subtle);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.vault-status-bar.is-syncing .vault-status-action,
+.vault-status-bar.is-warn .vault-status-action {
+  background: var(--card);
+  border-color: rgba(163, 106, 8, 0.3);
+  color: #8A5704;
+}
+
+.vault-status-bar.is-syncing .vault-status-action:hover:not(:disabled),
+.vault-status-bar.is-warn .vault-status-action:hover:not(:disabled) {
+  background: var(--warn-soft);
+  border-color: rgba(163, 106, 8, 0.48);
+  color: #704502;
+}
+
+.vault-status-bar.is-error .vault-status-action {
+  background: var(--card);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.vault-status-bar.is-error .vault-status-action:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: #E5A995;
+  color: var(--accent-hover);
+}
+
+.vault-status-bar.is-unbound .vault-status-action {
+  background: var(--card);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.vault-status-bar.is-unbound .vault-status-action:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+/* ---- Strict Binding-First Vault Gate ---- */
+
+body[data-vault-gate="loading"] .header-right,
+body[data-vault-gate="loading"] .popup-tabs,
+body[data-vault-gate="loading"] .main,
+body[data-vault-gate="loading"] #vault-status-bar,
+body[data-vault-gate="gated"] .header-right,
+body[data-vault-gate="gated"] .popup-tabs,
+body[data-vault-gate="gated"] .main,
+body[data-vault-gate="gated"] #vault-status-bar {
+  display: none !important;
+}
+
+body[data-vault-gate="loading"] {
+  min-height: 220px;
+}
+
+body[data-vault-gate="gated"] {
+  overflow: hidden;
+}
+
+.vault-gate {
+  margin: 14px 14px 16px;
+  padding: 24px 20px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: linear-gradient(180deg, #FFFFFF 0%, var(--card-warm) 100%);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.vault-gate.is-bridge-missing,
+.vault-gate[data-vault-state="bridge_missing"] {
+  background: linear-gradient(180deg, #FFFDF9 0%, var(--card-warm) 100%);
+  border-color: var(--warn-border);
+}
+
+.vault-gate.is-warn {
+  border-color: var(--warn-border);
+}
+
+.vault-gate.is-error {
+  border-color: var(--danger-border);
+}
+
+.vault-gate-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+  background: linear-gradient(145deg, #FFF7F3 0%, var(--accent-soft) 100%);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  box-shadow: 0 4px 12px rgba(198, 63, 27, 0.08);
+}
+
+.vault-gate.is-bridge-missing .vault-gate-icon,
+.vault-gate[data-vault-state="bridge_missing"] .vault-gate-icon {
+  background: linear-gradient(145deg, #FFFBF2 0%, var(--warn-soft) 100%);
+  border-color: var(--warn-border);
+  color: var(--warn);
+  box-shadow: 0 4px 12px rgba(168, 85, 10, 0.09);
+}
+
+.vault-gate.is-warn .vault-gate-icon {
+  background: linear-gradient(145deg, #FFFBF2 0%, var(--warn-soft) 100%);
+  border-color: var(--warn-border);
+  color: var(--warn);
+  box-shadow: 0 4px 12px rgba(168, 85, 10, 0.08);
+}
+
+.vault-gate.is-error .vault-gate-icon {
+  background: linear-gradient(145deg, #FFF5F5 0%, var(--danger-soft) 100%);
+  border-color: var(--danger-border);
+  color: var(--danger);
+  box-shadow: 0 4px 12px rgba(197, 48, 43, 0.08);
+}
+
+.vault-gate-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2.5px 10px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.vault-gate.is-bridge-missing .vault-gate-badge,
+.vault-gate[data-vault-state="bridge_missing"] .vault-gate-badge,
+.vault-gate.is-warn .vault-gate-badge {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+
+.vault-gate.is-error .vault-gate-badge {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.vault-gate-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.vault-gate-desc {
+  margin: 0 0 18px;
+  max-width: 312px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.58;
+  word-break: break-word;
+}
+
+.vault-gate-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 /* ---- Modern Segmented Tab Dock ---- */
 
 .popup-tabs {
@@ -2117,6 +2435,11 @@ textarea {
 @keyframes dot-pulse-accent {
   0%, 100% { box-shadow: 0 0 0 0 rgba(198, 63, 27, 0.42); }
   50% { box-shadow: 0 0 0 4.5px rgba(198, 63, 27, 0); }
+}
+
+@keyframes dot-pulse-amber {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(163, 106, 8, 0.38); }
+  50% { box-shadow: 0 0 0 4px rgba(163, 106, 8, 0); }
 }
 
 @keyframes toast-in {

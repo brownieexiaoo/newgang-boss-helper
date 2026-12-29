@@ -8,6 +8,10 @@
     normalizeJobRecord, transitionJobStage, jobMarkdownFilename, renderJobMarkdown,
   } = globalThis.JobCore;
   const storage = chrome.storage.local;
+  const VAULT_META_KEY = globalThis.JobCore?.VAULT_META_KEY || 'newgang:vaultMeta';
+  const isVaultReady = meta => typeof globalThis.JobCore?.isVaultReady === 'function'
+    ? globalThis.JobCore.isVaultReady(meta)
+    : Boolean(meta && meta.permissionState === 'granted' && String(meta.dirName || '').trim());
   const jobPrefix = 'job:';
   const listPaths = new Set(['/web/geek/jobs', '/web/geek/job-recommend', '/web/geek/job']);
   const detailPath = /^\/job_detail\/[A-Za-z0-9_-]+\.html$/;
@@ -129,6 +133,8 @@
   const companyIndex = new Map();
   const badges = new Map();
   const pending = new Set();
+  let vaultReady = false;
+  let vaultMetaChanged = false;
   let session;
   let route;
   let detail;
@@ -272,8 +278,20 @@
     indexDirty = true;
   }
 
+  function updateVaultReady(meta) {
+    const ready = isVaultReady(meta);
+    if (ready === vaultReady) return;
+    vaultReady = ready;
+    syncRoute();
+  }
+
   function onStorageChange(changes, area) {
     if (area !== 'local') return;
+    if (changes[VAULT_META_KEY]) {
+      vaultMetaChanged = true;
+      updateVaultReady(changes[VAULT_META_KEY].newValue);
+    }
+    if (!session) return;
     let changed = false;
     for (const [key, { newValue }] of Object.entries(changes)) {
       if (!key.startsWith(jobPrefix)) continue;
@@ -309,7 +327,8 @@
   }
 
   async function changeRecord(id, status, edit, successText) {
-    if (!session?.ready || pending.has(id)) return null;
+    const active = session;
+    if (!vaultReady || !active?.ready || pending.has(id)) return null;
     const context = detectDetailContext();
     if (context?.id !== id) {
       setStatus(status, '岗位已切换，请在当前岗位重试。');
@@ -321,6 +340,7 @@
     schedule();
     try {
       const values = await storage.get(key);
+      if (session !== active) return null;
       const record = edit(readRecord(id, values[key]), details, Date.now());
       if (record) await storage.set({ [key]: record });
       else await storage.remove(key);
@@ -342,6 +362,7 @@
   }
 
   async function openDashboard(id, status) {
+    if (!vaultReady) return;
     try {
       const result = await chrome.runtime.sendMessage({ type: 'openDashboard', jobId: id });
       if (result?.ok === false) throw new Error();
@@ -817,6 +838,11 @@
 
   function teardownAll() {
     stop();
+    try {
+      chrome.storage.onChanged.removeListener(onStorageChange);
+    } catch {
+      // Context may already be invalidated during extension reload.
+    }
     window.navigation?.removeEventListener('currententrychange', syncRoute);
     window.removeEventListener('popstate', syncRoute);
     window.removeEventListener('pagehide', stop);
@@ -836,11 +862,6 @@
     session.events.abort();
     session = null;
     observer.disconnect();
-    try {
-      chrome.storage.onChanged.removeListener(onStorageChange);
-    } catch {
-      // Context may already be invalidated during extension reload.
-    }
     cancelAnimationFrame(frame);
     frame = 0;
     closePopover();
@@ -861,7 +882,7 @@
       return;
     }
     const path = location.pathname.replace(/\/$/, '');
-    const next = listPaths.has(path) || detailPath.test(location.pathname) ? path : null;
+    const next = vaultReady && (listPaths.has(path) || detailPath.test(location.pathname)) ? path : null;
     if (next !== route) lastClickedCardId = null;
     route = next;
     if (!route) {
@@ -885,7 +906,6 @@
       }, { signal });
       window.addEventListener('resize', () => { if (popover) positionPopover(popover); }, { signal });
       document.addEventListener('scroll', () => { if (popover && !popover.editing) closePopover(); }, { capture: true, signal });
-      chrome.storage.onChanged.addListener(onStorageChange);
       loadRecords(session);
     }
     schedule();
@@ -895,5 +915,10 @@
   window.addEventListener('popstate', syncRoute);
   window.addEventListener('pagehide', stop);
   window.addEventListener('pageshow', syncRoute);
-  syncRoute();
+  chrome.storage.onChanged.addListener(onStorageChange);
+  storage.get(VAULT_META_KEY).then(values => {
+    if (!vaultMetaChanged) updateVaultReady(values[VAULT_META_KEY]);
+  }, () => {
+    if (!contextAlive()) teardownAll();
+  });
 })();

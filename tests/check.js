@@ -9,6 +9,7 @@ const path = require('path');
 const root = path.resolve(__dirname, '..');
 const jsFiles = [
   'core.js',
+  'vault.js',
   'background.js',
   'content.js',
   'records.js',
@@ -24,6 +25,7 @@ const esmFiles = [
   'native-host/host.mjs',
   'native-host/install.mjs',
   'tests/resume-check.mjs',
+  'tests/vault-check.mjs',
 ];
 const scriptFiles = [...jsFiles, ...esmFiles];
 
@@ -204,12 +206,15 @@ const backup = C.exportBackupPayload({
   ignoredKey: 'strip-me',
 });
 assert(!('ignoredKey' in backup.data));
+assert.strictEqual(backup.schemaVersion, 3);
 const parsed = C.parseBackupPayload(JSON.stringify(backup));
 assert.strictEqual(parsed.ok, true);
+assert.strictEqual(parsed.schemaVersion, 3);
 assert.strictEqual(parsed.stats.jobs, 1);
 assert.strictEqual(parsed.stats.hidden, 1);
 assert.strictEqual(C.parseBackupPayload('{bad json').ok, false);
 
 execFileSync(process.execPath, [path.join(root, 'tests', 'resume-check.mjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, [path.join(root, 'tests', 'vault-check.mjs')], { stdio: 'inherit' });
 
 console.log(`All checks passed (v${manifest.version}, ${scriptFiles.length} scripts verified).`);

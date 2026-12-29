@@ -9,6 +9,10 @@
     parseActivityRank, isLowActivity, normalizeCompanyName, isCompanyBlocked, normalizeHighlightRules,
   } = globalThis.JobCore;
   const local = chrome.storage.local;
+  const VAULT_META_KEY = globalThis.JobCore?.VAULT_META_KEY || 'newgang:vaultMeta';
+  const isVaultReady = meta => typeof globalThis.JobCore?.isVaultReady === 'function'
+    ? globalThis.JobCore.isVaultReady(meta)
+    : Boolean(meta && meta.permissionState === 'granted' && String(meta.dirName || '').trim());
   const routes = new Set(['/web/geek/jobs', '/web/geek/job-recommend', '/web/geek/job']);
   const cardSelector = 'li.job-card-box, .job-card-wrap, .job-card-wrapper, li.job-card-item';
   const linkSelector = 'a[href*="/job_detail/"]';
@@ -62,6 +66,9 @@
   const hiddenHistory = new Map();
   const hiddenWrites = new Map();
 
+  let vaultReady = false;
+  let vaultMetaChanged = false;
+  let vaultVersion = 0;
   let cards = new Map();
   let stats = emptyStats;
   let hiddenJobs = [];
@@ -396,6 +403,7 @@
       button.type = 'button';
       button.textContent = '撤销';
       button.addEventListener('click', () => {
+        if (!vaultReady || toast !== node) return;
         removeToast();
         undo();
       });
@@ -419,9 +427,11 @@
     const canonical = pageKind(location.href) === 'search' && searchUrl(location.href);
     if (!canonical || savingPreset) return;
 
+    const version = vaultVersion;
     savingPreset = true;
     try {
       await settingsLoaded;
+      if (version !== vaultVersion) return;
       const { includeAreas: inc, excludeAreas: exc } = tabFilter();
       const key = presetKey(canonical, inc, exc);
       const alreadySaved = '当前筛选已保存在「常用筛选」中';
@@ -430,6 +440,7 @@
         return;
       }
       const stored = await local.get('presets');
+      if (version !== vaultVersion) return;
       const previous = Array.isArray(stored.presets) ? stored.presets : [];
       if (hasPreset(previous, key)) {
         if (route) notify(alreadySaved);
@@ -437,14 +448,16 @@
       }
       const preset = { name: presetSummary(canonical, inc, exc) || '常用筛选', url: canonical, includeAreas: inc, excludeAreas: exc };
       await local.set({ presets: [preset, ...previous] });
-      if (route) notify('已保存当前筛选，点工具栏「新岗」可重开', () => {
+      if (route && version === vaultVersion) notify('已保存当前筛选，点工具栏「新岗」可重开', () => {
         if (!contextAlive()) { teardown(); return; }
-        Promise.resolve().then(() => local.set({ presets: previous })).catch(() => {
-          if (route && contextAlive()) notify('未能撤销保存，请重试');
+        Promise.resolve().then(() => {
+          if (version === vaultVersion) return local.set({ presets: previous });
+        }).catch(() => {
+          if (route && version === vaultVersion && contextAlive()) notify('未能撤销保存，请重试');
         });
       });
     } catch {
-      if (route) notify('未能保存筛选，请重试');
+      if (route && version === vaultVersion) notify('未能保存筛选，请重试');
     } finally {
       savingPreset = false;
     }
@@ -707,17 +720,9 @@
   }
 
   function teardown() {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    observer.disconnect();
-    document.removeEventListener('click', onOpen, true);
-    document.removeEventListener('auxclick', onOpen, true);
-    document.removeEventListener('keydown', onHideShortcut);
+    updateVaultReady(undefined);
     window.navigation?.removeEventListener('currententrychange', syncRoute);
     window.removeEventListener('popstate', syncRoute);
-    route = null;
-    opened = null;
-    removeToast();
   }
 
   function loadCardStates(ids) {
@@ -755,6 +760,7 @@
   }
 
   async function saveCardState(key, id, value, stateHistory, stateWrites, rollback) {
+    if (!vaultReady) return false;
     if (!contextAlive()) {
       teardown();
       return false;
@@ -837,7 +843,7 @@
   }
 
   function onHideShortcut(event) {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || !route || !contextAlive()) return;
+    if (!vaultReady || event.ctrlKey || event.metaKey || event.altKey || event.repeat || !route || !contextAlive()) return;
     if (event.target instanceof Element &&
         event.target.closest(`input, textarea, select, [contenteditable="true"], ${uiSelector}`)) return;
     if (event.key.toLowerCase() !== 'h' || !canHideCurrent()) return;
@@ -851,33 +857,42 @@
   }
 
   function blockCompany(company, keyboard) {
+    if (!vaultReady) return;
     const name = normalizeCompanyName(company);
     if (!name) return;
+    const version = vaultVersion;
     companyBlockWrite = companyBlockWrite.then(async () => {
+      if (version !== vaultVersion) return;
       const stored = await local.get('blockedCompanies');
+      if (version !== vaultVersion) return;
       const previous = Array.isArray(stored.blockedCompanies) ? stored.blockedCompanies : [];
       if (isCompanyBlocked(name, previous)) return;
       await local.set({ blockedCompanies: [...previous, name] });
-      if (route) notify(`已拉黑公司「${name}」`, () => {
+      if (route && version === vaultVersion) notify(`已拉黑公司「${name}」`, () => {
         if (!contextAlive()) { teardown(); return; }
-        Promise.resolve().then(() => local.set({ blockedCompanies: previous })).catch(() => {
-          if (route && contextAlive()) notify('未能撤销拉黑，请重试');
+        Promise.resolve().then(() => {
+          if (version === vaultVersion) return local.set({ blockedCompanies: previous });
+        }).catch(() => {
+          if (route && version === vaultVersion && contextAlive()) notify('未能撤销拉黑，请重试');
         });
       }, keyboard);
     }).catch(() => {
-      if (route) notify('未能拉黑公司，请重试');
+      if (route && version === vaultVersion) notify('未能拉黑公司，请重试');
     });
   }
 
   function unblockCompany(company) {
+    if (!vaultReady) return;
     const name = normalizeCompanyName(company).toLowerCase();
+    const version = vaultVersion;
     companyBlockWrite = companyBlockWrite.then(async () => {
+      if (version !== vaultVersion) return;
       const { blockedCompanies } = await local.get('blockedCompanies');
-      if (!Array.isArray(blockedCompanies)) return;
+      if (version !== vaultVersion || !Array.isArray(blockedCompanies)) return;
       const remaining = blockedCompanies.filter(item => normalizeCompanyName(item).toLowerCase() !== name);
       if (remaining.length !== blockedCompanies.length) await local.set({ blockedCompanies: remaining });
     }).catch(() => {
-      if (route) notify('未能解除拉黑，请重试');
+      if (route && version === vaultVersion) notify('未能解除拉黑，请重试');
     });
   }
 
@@ -1302,11 +1317,51 @@
     if (records.some(affectsCards)) schedule();
   });
 
+  function stopRoute() {
+    route = null;
+    opened = null;
+    removeToast();
+    cancelAnimationFrame(frame);
+    frame = 0;
+    observer.disconnect();
+    document.removeEventListener('click', onOpen, true);
+    document.removeEventListener('auxclick', onOpen, true);
+    document.removeEventListener('keydown', onHideShortcut);
+    removeJdBanner();
+    if (detailHighlight) unwrapDetailMarks();
+    detailHighlight = undefined;
+    closeHiddenDrawer();
+    quickBar?.element.remove();
+    quickBar = null;
+    for (const card of cards.values()) clearCard(card);
+    cards.clear();
+    stats = emptyStats;
+    hiddenJobs = [];
+    salaryReadable = true;
+  }
+
+  function updateVaultReady(meta) {
+    const ready = isVaultReady(meta);
+    if (ready === vaultReady) return false;
+    vaultReady = ready;
+    vaultVersion++;
+    if (ready) {
+      scan();
+    } else {
+      stopRoute();
+      lastLocation = currentTab = undefined;
+      if (sheet) document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet);
+      sheet = undefined;
+    }
+    return true;
+  }
+
   function syncRoute() {
     if (!contextAlive()) {
       teardown();
       return false;
     }
+    if (!vaultReady) return false;
     const { href, pathname, search } = location;
     if (!route && href === lastLocation) return false;
     const tab = detectActiveTab();
@@ -1332,45 +1387,19 @@
       updateQuickBar();
       return false;
     }
+    if (!next) {
+      stopRoute();
+      return true;
+    }
     const wasActive = Boolean(route);
     route = next;
     opened = null;
     removeToast();
-    if (!route) {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      observer.disconnect();
-      removeJdBanner();
-      if (detailHighlight) unwrapDetailMarks();
-      detailHighlight = undefined;
-      closeHiddenDrawer();
-      quickBar?.element.remove();
-      quickBar = null;
-      for (const card of cards.values()) clearCard(card);
-      cards.clear();
-      stats = emptyStats;
-      hiddenJobs = [];
-      salaryReadable = true;
-      return true;
-    }
-    if (!sheet) {
-      installStyle();
-      settingsLoaded = Promise.resolve().then(() => local.get(settingKeys)).then(values => {
-        if (!contextAlive()) {
-          teardown();
-          return;
-        }
-        for (const key of settingKeys) {
-          if (!Object.hasOwn(settings, key)) settings[key] = values[key];
-        }
-        updateQuickBar();
-        schedule();
-      }, error => {
-        if (!contextAlive()) teardown();
-        else console.warn('BOSS找岗助手：未能读取筛选设置', error);
-      });
-    }
+    if (!sheet) installStyle();
     if (!wasActive) {
+      document.addEventListener('click', onOpen, true);
+      document.addEventListener('auxclick', onOpen, true);
+      document.addEventListener('keydown', onHideShortcut);
       observer.observe(document, {
         subtree: true, childList: true, characterData: true,
         attributes: true,
@@ -1438,6 +1467,10 @@
         cardStatesChanged = true;
       }
     }
+    if (changes[VAULT_META_KEY]) {
+      vaultMetaChanged = true;
+      if (updateVaultReady(changes[VAULT_META_KEY].newValue)) return;
+    }
     if (settingsChanged) updateQuickBar();
     if (scanChanged) schedule();
     else if (cardStatesChanged) render();
@@ -1445,13 +1478,24 @@
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type !== 'stats') return;
-    scan();
-    sendResponse({ ...stats, hiddenJobs, pageKind: pageKind(location.href), currentUrl: location.href, activeTab: currentTab, salaryReadable });
+    if (vaultReady) scan();
+    sendResponse({ ...stats, hiddenJobs, pageKind: pageKind(location.href), currentUrl: location.href, activeTab: currentTab ?? null, salaryReadable });
   });
-  document.addEventListener('click', onOpen, true);
-  document.addEventListener('auxclick', onOpen, true);
-  document.addEventListener('keydown', onHideShortcut);
   window.navigation?.addEventListener('currententrychange', syncRoute);
   window.addEventListener('popstate', syncRoute);
-  syncRoute();
+  settingsLoaded = local.get([...settingKeys, VAULT_META_KEY]).then(values => {
+    if (!contextAlive()) {
+      teardown();
+      return;
+    }
+    for (const key of settingKeys) {
+      if (!Object.hasOwn(settings, key)) settings[key] = values[key];
+    }
+    if (!vaultMetaChanged && updateVaultReady(values[VAULT_META_KEY])) return;
+    updateQuickBar();
+    schedule();
+  }, error => {
+    if (!contextAlive()) teardown();
+    else console.warn('BOSS找岗助手：未能读取筛选设置', error);
+  });
 })();

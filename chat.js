@@ -26,7 +26,13 @@
   const barSelector = `${uiSelector}.boss-job-helper-chat-bar`;
   const storageKey = 'greetingTemplates';
   const storage = chrome.storage.local;
+  const VAULT_META_KEY = globalThis.JobCore?.VAULT_META_KEY || 'newgang:vaultMeta';
+  const isVaultReady = meta => typeof globalThis.JobCore?.isVaultReady === 'function'
+    ? globalThis.JobCore.isVaultReady(meta)
+    : Boolean(meta && meta.permissionState === 'granted' && String(meta.dirName || '').trim());
 
+  let vaultReady = false;
+  let vaultMetaChanged = false;
   let templates;
   let requestedTemplates = false;
   let renderedTemplates;
@@ -210,7 +216,7 @@
       pill.title = tpl.text;
       pill.addEventListener('click', event => {
         event.stopPropagation();
-        if (!isChatRoute()) return;
+        if (!vaultReady || !isChatRoute()) return;
         const input = findChatInput();
         if (!input) return;
         fillInput(input, renderGreetingTemplate(tpl.text, extractChatContext(input)));
@@ -232,7 +238,7 @@
 
   function syncBar() {
     mountFrame = 0;
-    if (!isChatRoute() || !templates?.length) {
+    if (!vaultReady || !isChatRoute() || !templates?.length) {
       unmountBar();
       return;
     }
@@ -254,7 +260,7 @@
   }
 
   function scheduleMount() {
-    if (!mountFrame) mountFrame = requestAnimationFrame(syncBar);
+    if (vaultReady && !mountFrame) mountFrame = requestAnimationFrame(syncBar);
   }
 
   function isHelperNode(node) {
@@ -302,13 +308,22 @@
     if (isChatRoute()) scheduleMount();
   }
 
+  function updateVaultReady(meta) {
+    const ready = isVaultReady(meta);
+    if (ready === vaultReady) return;
+    vaultReady = ready;
+    syncRoute();
+  }
+
   function syncRoute() {
     if (!contextAlive()) {
       teardown();
       return;
     }
-    if (!isChatRoute()) {
+    if (!vaultReady || !isChatRoute()) {
       observer.disconnect();
+      cancelAnimationFrame(mountFrame);
+      mountFrame = 0;
       unmountBar();
       return;
     }
@@ -322,10 +337,7 @@
     if (!requestedTemplates) {
       requestedTemplates = true;
       try {
-        chrome.storage.onChanged.addListener((changes, area) => {
-          if (area === 'local' && changes[storageKey]) updateTemplates(changes[storageKey].newValue);
-        });
-        Promise.resolve().then(() => storage.get(storageKey)).then(values => {
+        storage.get(storageKey).then(values => {
           if (!contextAlive()) { teardown(); return; }
           if (templates === undefined) updateTemplates(values[storageKey]);
         }, error => {
@@ -342,5 +354,17 @@
 
   window.navigation?.addEventListener('currententrychange', syncRoute);
   window.addEventListener('popstate', syncRoute);
-  syncRoute();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes[VAULT_META_KEY]) {
+      vaultMetaChanged = true;
+      updateVaultReady(changes[VAULT_META_KEY].newValue);
+    }
+    if (requestedTemplates && changes[storageKey]) updateTemplates(changes[storageKey].newValue);
+  });
+  storage.get(VAULT_META_KEY).then(values => {
+    if (!vaultMetaChanged) updateVaultReady(values[VAULT_META_KEY]);
+  }, () => {
+    if (!contextAlive()) teardown();
+  });
 })();

@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// Chrome Native Messaging host for 新岗 · 本地 Agent 简历解析桥接.
+// Chrome Native Messaging host for 新岗 · 本地金库与 Agent 简历解析桥接.
 // Zero external dependencies. Launched on demand by Chromium browsers and exits on disconnect.
 // Supports local ACP (opencode acp) and headless CLI agents (agy, claude, codex, opencode, gemini)
 // with strict JSON Schema validation, bounded automatic retries, fatal error stop, and child abort.
 
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import {
   BOSS_RESUME_JSON_SCHEMA,
   LIMITS,
@@ -18,7 +20,7 @@ import {
 } from '../resume-schema.mjs';
 
 export const HOST_NAME = 'com.newgang.resume_bridge';
-export const HOST_VERSION = '1.0.0';
+export const HOST_VERSION = '2.0.0';
 
 const SCHEMA_JSON_STRING = JSON.stringify(BOSS_RESUME_JSON_SCHEMA);
 
@@ -37,7 +39,7 @@ export function createNativeFrameDecoder(onMessage) {
     buffer = Buffer.concat([buffer, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]);
     while (buffer.length >= 4) {
       const length = buffer.readUInt32LE(0);
-      if (length === 0 || length > 16 * 1024 * 1024) {
+      if (length === 0 || length > 32 * 1024 * 1024) {
         throw new Error(`Invalid native message length: ${length}`);
       }
       if (buffer.length < 4 + length) break;
@@ -648,15 +650,519 @@ export async function parseResumeWithAgent({
   };
 }
 
+// ---- Local Vault Filesystem ----
+
+const VAULT_DIR = '.newgang-vault';
+const SNAPSHOTS_DIR = 'snapshots';
+const LATEST_FILE = 'latest.json';
+const MANIFEST_FILE = 'manifest.json';
+const SUMMARY_MD = '投递汇总.md';
+const SUMMARY_CSV = '投递汇总.csv';
+const DAILY_FILENAME = /^\d{4}-\d{2}-\d{2}\.json$/;
+const PRE_RESTORE_TIMESTAMP = /^\d{8}-\d{6}$/;
+const PRE_RESTORE_FILENAME = /^pre-restore-(\d{8}-\d{6})(?:-(\d+))?\.json$/;
+const SNAPSHOT_COUNT_KEYS = ['jobs', 'hidden', 'seen', 'tabs', 'presets', 'resumeHistory', 'settings'];
+const SYSTEM_ROOTS = ['/System', '/usr', '/bin', '/sbin', '/etc', '/var', '/Library', '/private/etc', '/private/var'];
+
+function vaultError(code, message) {
+  return Object.assign(new Error(message), { vaultCode: code });
+}
+
+function rejectProtectedDir(dirPath) {
+  const comparable = process.platform === 'darwin' ? dirPath.toLowerCase() : dirPath;
+  if (dirPath === path.parse(dirPath).root || SYSTEM_ROOTS.some((root) => {
+    const prefix = process.platform === 'darwin' ? root.toLowerCase() : root;
+    return comparable === prefix || comparable.startsWith(`${prefix}/`);
+  })) {
+    throw vaultError('invalid_path', '不能将文件系统根目录或系统目录用作本地金库。');
+  }
+}
+
+export function validateVaultDirPath(rawPath) {
+  if (typeof rawPath !== 'string' || !rawPath.trim() || rawPath.includes('\0')) {
+    throw vaultError('invalid_path', '金库目录路径无效。');
+  }
+  const dirPath = path.resolve(rawPath.startsWith('~/') ? path.join(os.homedir(), rawPath.slice(2)) : rawPath);
+  rejectProtectedDir(dirPath);
+  return dirPath;
+}
+
+function requireVaultDir(rawPath, writable = true) {
+  const dirPath = validateVaultDirPath(rawPath);
+  try {
+    if (!fs.statSync(dirPath).isDirectory()) {
+      throw vaultError('missing_dir', '金库路径不是目录。');
+    }
+    rejectProtectedDir(fs.realpathSync(dirPath));
+    fs.accessSync(dirPath, fs.constants.R_OK | (writable ? fs.constants.W_OK : 0));
+  } catch (err) {
+    if (err.vaultCode) throw err;
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
+      throw vaultError('missing_dir', '金库目录不存在，请重新选择。');
+    }
+    if (writable) throw vaultError('not_writable', '无法读取或写入金库目录。');
+    throw err;
+  }
+  return dirPath;
+}
+
+function safeFilename(name) {
+  return typeof name === 'string' && name.length > 0 && name !== '.' && name !== '..' &&
+    path.basename(name) === name && !/[/\\:\p{Cc}]/u.test(name);
+}
+
+function lstatIfPresent(filePath) {
+  try {
+    return fs.lstatSync(filePath);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function vaultSubdir(parent, name, create = false) {
+  const dirPath = path.join(parent, name);
+  const entry = lstatIfPresent(dirPath);
+  if (entry) {
+    if (!entry.isDirectory()) throw vaultError('io_error', `${name} 不是实际目录。`);
+  } else if (create) {
+    fs.mkdirSync(dirPath, { recursive: true });
+  } else {
+    return null;
+  }
+  return dirPath;
+}
+
+function readTextIfFile(filePath) {
+  return lstatIfPresent(filePath)?.isFile() ? fs.readFileSync(filePath, 'utf8') : null;
+}
+
+function readVaultManifest(vaultDir) {
+  const text = readTextIfFile(path.join(vaultDir, MANIFEST_FILE));
+  if (text === null) return null;
+  try {
+    const manifest = JSON.parse(text);
+    return manifest && typeof manifest === 'object' && !Array.isArray(manifest) ? manifest : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFileAtomic(filePath, content) {
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  const fd = fs.openSync(tmpPath, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, content, 'utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    safeUnlink(tmpPath);
+    throw err;
+  }
+}
+
+function isManagedJobMarkdown(text) {
+  const frontmatter = /^---\r?\n([\s\S]*?)^---\r?$/m.exec(text);
+  return Boolean(frontmatter?.index === 0 && /^id: "/m.test(frontmatter[1]) && /^stage_label: "/m.test(frontmatter[1]));
+}
+
+function isManagedSummaryMarkdown(text) {
+  return /^# 求职投递汇总\r?\n/.test(text);
+}
+
+function isManagedSummaryCsv(text) {
+  return /^\uFEFF?岗位,公司,薪资,地区,阶段,下一步,批注数,笔记摘要,更新时间,链接\r?\n/.test(text);
+}
+
+const filenameKey = (name) => name.normalize('NFC').toLowerCase();
+
+function resolveWritableFilename(dirPath, preferredName, isOwned, previousManagedSet, claimed) {
+  const ext = path.extname(preferredName);
+  const stem = preferredName.slice(0, preferredName.length - ext.length);
+  for (let attempt = 0; ; attempt++) {
+    const suffix = attempt === 0 ? '' : attempt === 1 ? '-newgang' : `-newgang-${attempt}`;
+    const candidate = `${stem}${suffix}${ext}`;
+    if (claimed?.has(filenameKey(candidate))) continue;
+    const filePath = path.join(dirPath, candidate);
+    const entry = lstatIfPresent(filePath);
+    // The old manifest is not proof that a file still belongs to the vault.
+    if (entry && (!entry.isFile() || !isOwned(fs.readFileSync(filePath, 'utf8')))) continue;
+    previousManagedSet?.delete(candidate);
+    return candidate;
+  }
+}
+
+function removeStaleMarkdown(dirPath, staleNames, claimed) {
+  const removed = [];
+  let rootFiles;
+  for (const name of staleNames) {
+    if (!safeFilename(name) || !/\.md$/i.test(name)) continue;
+    const key = filenameKey(name);
+    if (key === filenameKey(SUMMARY_MD)) continue;
+    const currentName = claimed.get(key);
+    if (currentName) {
+      // On case-insensitive or normalization-insensitive filesystems these may alias.
+      rootFiles ??= new Set(fs.readdirSync(dirPath));
+      if (!rootFiles.has(name) || !rootFiles.has(currentName)) continue;
+    }
+    const filePath = path.join(dirPath, name);
+    let text;
+    try {
+      text = readTextIfFile(filePath);
+    } catch {
+      // If ownership cannot be established, leave the file alone.
+      continue;
+    }
+    if (text === null || !isManagedJobMarkdown(text)) continue;
+    fs.unlinkSync(filePath);
+    removed.push(name);
+  }
+  return removed;
+}
+
+function pruneSnapshots(dirPath, pattern, max, compare) {
+  const names = fs.readdirSync(dirPath, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && safeFilename(entry.name) && pattern.test(entry.name))
+    .map((entry) => entry.name);
+  if (names.length <= max) return;
+  names.sort(compare);
+  for (let i = 0; i < names.length - max; i++) fs.unlinkSync(path.join(dirPath, names[i]));
+}
+
+function comparePreRestoreNames(a, b) {
+  const [, aTimestamp, aSerial = '1'] = PRE_RESTORE_FILENAME.exec(a);
+  const [, bTimestamp, bSerial = '1'] = PRE_RESTORE_FILENAME.exec(b);
+  if (aTimestamp !== bTimestamp) return aTimestamp.localeCompare(bTimestamp);
+  const aRank = BigInt(aSerial);
+  const bRank = BigInt(bSerial);
+  return aRank < bRank ? -1 : aRank > bRank ? 1 : 0;
+}
+
+function vaultResult(operation, { requestId = '' }, run) {
+  const response = { type: `vault:${operation}:result`, requestId };
+  try {
+    return { ...response, ok: true, ...run() };
+  } catch (err) {
+    return { ...response, ok: false, code: err.vaultCode || 'io_error', message: err.message };
+  }
+}
+
+function dirDetails(dirPath) {
+  return { dirPath, dirName: path.basename(dirPath) };
+}
+
+// ---- System Directory Picker ----
+
+const execPicker = promisify(execFile);
+const CHOOSE_FOLDER_SCRIPT = [
+  'on run argv',
+  '  if (count of argv) > 0 then',
+  '    set defaultFolder to (POSIX file (item 1 of argv)) as alias',
+  '    set selectedFolder to choose folder with prompt "选择新岗本地金库目录" default location defaultFolder',
+  '  else',
+  '    set selectedFolder to choose folder with prompt "选择新岗本地金库目录"',
+  '  end if',
+  '  return POSIX path of selectedFolder',
+  'end run',
+];
+
+async function pickLinuxDirectory(defaultPath) {
+  const zenity = ['--file-selection', '--directory', '--title=选择新岗本地金库目录'];
+  if (defaultPath) zenity.push(`--filename=${defaultPath}/`);
+  const kdialog = ['--getexistingdirectory', defaultPath || os.homedir(), '--title', '选择新岗本地金库目录'];
+  let pickerError;
+  for (const [command, args] of [['zenity', zenity], ['kdialog', kdialog]]) {
+    try {
+      return await execPicker(command, args);
+    } catch (err) {
+      if (err.code === 1 && !err.stderr?.trim()) {
+        throw vaultError('cancelled', '已取消选择目录。');
+      }
+      if (err.code !== 'ENOENT') pickerError = err;
+    }
+  }
+  if (pickerError) throw pickerError;
+  throw vaultError('picker_unavailable', '未找到系统目录选择器，请安装 zenity 或 kdialog。');
+}
+
+export async function handleVaultPickDir({ requestId = '', defaultPath } = {}) {
+  const response = { type: 'vault:pickDir:result', requestId };
+  let initialDir;
+  if (defaultPath !== undefined) {
+    try {
+      initialDir = requireVaultDir(defaultPath, false);
+    } catch {
+      // A moved or inaccessible default must not prevent opening the picker.
+    }
+  }
+  try {
+    let selected;
+    if (process.platform === 'darwin') {
+      const args = CHOOSE_FOLDER_SCRIPT.flatMap((line) => ['-e', line]);
+      if (initialDir) args.push(initialDir);
+      try {
+        selected = await execPicker('osascript', args);
+      } catch (err) {
+        if (err.stderr?.includes('(-128)')) throw vaultError('cancelled', '已取消选择目录。');
+        if (err.code === 'ENOENT') throw vaultError('picker_unavailable', '未找到 macOS 系统目录选择器。');
+        throw err;
+      }
+    } else if (process.platform === 'linux') {
+      selected = await pickLinuxDirectory(initialDir);
+    } else {
+      throw vaultError('picker_unavailable', '当前系统不支持本地金库目录选择器。');
+    }
+    const selectedPath = selected.stdout.replace(/\r?\n$/, '');
+    if (!selectedPath) throw vaultError('cancelled', '已取消选择目录。');
+    return { ...response, ok: true, ...dirDetails(requireVaultDir(selectedPath, false)) };
+  } catch (err) {
+    const code = err.vaultCode === 'cancelled' || err.vaultCode === 'picker_unavailable' ? err.vaultCode : 'error';
+    return { ...response, ok: false, code, message: err.message };
+  }
+}
+
+export function handleVaultCheckDir(msg = {}) {
+  return vaultResult('checkDir', msg, () => {
+    const dirPath = requireVaultDir(msg.dirPath);
+    const vaultDir = vaultSubdir(dirPath, VAULT_DIR);
+    let vaultId = '';
+    if (vaultDir) {
+      try {
+        fs.accessSync(vaultDir, fs.constants.R_OK | fs.constants.W_OK);
+      } catch {
+        throw vaultError('not_writable', '金库隐藏目录 .newgang-vault 无法读写。');
+      }
+      const manifest = readVaultManifest(vaultDir);
+      if (typeof manifest?.vaultId === 'string') vaultId = manifest.vaultId;
+    }
+    return { ...dirDetails(dirPath), vaultId };
+  });
+}
+
+function summarizeSnapshot(snapshotsDir, name) {
+  const summary = {
+    name,
+    kind: name.startsWith('pre-restore-') ? 'pre-restore' : 'daily',
+    ok: false,
+    exportedAt: null,
+    counts: null,
+    error: null,
+  };
+  if (!safeFilename(name)) {
+    summary.error = '快照文件名无效。';
+    return summary;
+  }
+
+  let text;
+  try {
+    text = readTextIfFile(path.join(snapshotsDir, name));
+  } catch {
+    summary.error = '无法读取快照。';
+    return summary;
+  }
+  if (text === null) {
+    summary.error = '快照不存在。';
+    return summary;
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    summary.error = '快照不是有效的 JSON。';
+    return summary;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    summary.error = '快照必须是 JSON 对象。';
+    return summary;
+  }
+  if (payload.app !== 'newgang-boss-helper' || ![1, 2, 3].includes(payload.schemaVersion) ||
+      !payload.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) {
+    summary.error = '快照不是有效的「新岗」备份结构。';
+    return summary;
+  }
+
+  // Restore validates the actual backup payload after reading the chosen snapshot.
+  summary.ok = true;
+  if (Number.isFinite(payload.exportedAt)) summary.exportedAt = payload.exportedAt;
+  if (payload.counts && typeof payload.counts === 'object' && !Array.isArray(payload.counts)) {
+    summary.counts = {};
+    for (const key of SNAPSHOT_COUNT_KEYS) {
+      const count = payload.counts[key];
+      if (Number.isSafeInteger(count) && count >= 0) summary.counts[key] = count;
+    }
+  }
+  return summary;
+}
+
+export function handleVaultInspect(msg = {}) {
+  return vaultResult('inspect', msg, () => {
+    const dirPath = requireVaultDir(msg.dirPath, false);
+    const vaultDir = vaultSubdir(dirPath, VAULT_DIR);
+    const snapshotSummaries = [];
+    let latestRawText = null;
+    let manifest = null;
+    if (vaultDir) {
+      latestRawText = readTextIfFile(path.join(vaultDir, LATEST_FILE));
+      manifest = readVaultManifest(vaultDir);
+      const snapshotsDir = vaultSubdir(vaultDir, SNAPSHOTS_DIR);
+      if (snapshotsDir) {
+        for (const entry of fs.readdirSync(snapshotsDir, { withFileTypes: true })) {
+          if (entry.isFile() && entry.name.endsWith('.json')) {
+            snapshotSummaries.push(summarizeSnapshot(snapshotsDir, entry.name));
+          }
+        }
+      }
+    }
+    const hasLegacyMarkdown = fs.readdirSync(dirPath, { withFileTypes: true })
+      .some((entry) => entry.isFile() && /\.md$/i.test(entry.name));
+    return { ...dirDetails(dirPath), hasVault: Boolean(vaultDir), latestRawText, manifest, snapshotSummaries, hasLegacyMarkdown };
+  });
+}
+
+export function handleVaultReadSnapshot(msg = {}) {
+  return vaultResult('readSnapshot', msg, () => {
+    const { filename } = msg;
+    if (!safeFilename(filename) || !filename.endsWith('.json')) {
+      throw vaultError('invalid_path', '快照文件名无效。');
+    }
+    let rawText = null;
+    try {
+      const dirPath = requireVaultDir(msg.dirPath, false);
+      const vaultDir = vaultSubdir(dirPath, VAULT_DIR);
+      const snapshotsDir = vaultDir && vaultSubdir(vaultDir, SNAPSHOTS_DIR);
+      if (snapshotsDir) rawText = readTextIfFile(path.join(snapshotsDir, filename));
+    } catch (err) {
+      if (err.vaultCode !== 'missing_dir' && err.code !== 'ENOENT') throw err;
+    }
+    if (rawText === null) throw vaultError('missing_snapshot', '快照不存在。');
+    return { name: filename, rawText };
+  });
+}
+
+export function handleVaultWrite(msg = {}) {
+  return vaultResult('write', msg, () => {
+    const dirPath = requireVaultDir(msg.dirPath);
+    const { latestText, dailyFilename, forceDailySnapshot, markdownFiles, summaryMd, summaryCsv, schemaVersion, counts } = msg;
+    if (!safeFilename(dailyFilename) || !DAILY_FILENAME.test(dailyFilename)) {
+      throw vaultError('invalid_path', '日快照文件名无效。');
+    }
+    if (!Array.isArray(markdownFiles) || typeof latestText !== 'string' || typeof summaryMd !== 'string' ||
+        typeof summaryCsv !== 'string' || !Number.isInteger(schemaVersion) || !counts ||
+        typeof counts !== 'object' || Array.isArray(counts)) {
+      throw vaultError('invalid_payload', '金库写入数据无效。');
+    }
+    for (const file of markdownFiles) {
+      if (!safeFilename(file?.filename) || !/\.md$/i.test(file.filename)) {
+        throw vaultError('invalid_path', '岗位 Markdown 文件名无效。');
+      }
+      if (typeof file.content !== 'string') throw vaultError('invalid_payload', '岗位 Markdown 内容无效。');
+    }
+
+    const vaultDir = vaultSubdir(dirPath, VAULT_DIR, true);
+    const snapshotsDir = vaultSubdir(vaultDir, SNAPSHOTS_DIR, true);
+    const previous = readVaultManifest(vaultDir);
+    if (typeof msg.expectedVaultId === 'string' && msg.expectedVaultId.trim() &&
+        typeof previous?.vaultId === 'string' && previous.vaultId.trim() &&
+        previous.vaultId.trim() !== msg.expectedVaultId.trim()) {
+      throw vaultError('vault_mismatch', '目标目录中的金库标识与当前绑定不一致，已中止写入以防覆盖。');
+    }
+    const staleNames = new Set(Array.isArray(previous?.managedMarkdownFiles) ? previous.managedMarkdownFiles : []);
+    writeFileAtomic(path.join(vaultDir, LATEST_FILE), latestText);
+    const dailyPath = path.join(snapshotsDir, dailyFilename);
+    if (forceDailySnapshot || !lstatIfPresent(dailyPath)) writeFileAtomic(dailyPath, latestText);
+    pruneSnapshots(snapshotsDir, DAILY_FILENAME, 10);
+
+    const claimed = new Map();
+    for (const { filename: preferredName, content } of markdownFiles) {
+      const filename = resolveWritableFilename(dirPath, preferredName, isManagedJobMarkdown, staleNames, claimed);
+      writeFileAtomic(path.join(dirPath, filename), content);
+      claimed.set(filenameKey(filename), filename);
+    }
+    const summaryMdName = resolveWritableFilename(dirPath, SUMMARY_MD, isManagedSummaryMarkdown, undefined, claimed);
+    const summaryCsvName = resolveWritableFilename(dirPath, SUMMARY_CSV, isManagedSummaryCsv);
+    writeFileAtomic(path.join(dirPath, summaryMdName), summaryMd);
+    writeFileAtomic(path.join(dirPath, summaryCsvName), summaryCsv);
+
+    const removedFiles = removeStaleMarkdown(dirPath, staleNames, claimed);
+    const syncedAt = Date.now();
+    const vaultId = typeof previous?.vaultId === 'string' && previous.vaultId.trim()
+      ? previous.vaultId.trim()
+      : crypto.randomUUID();
+    writeFileAtomic(path.join(vaultDir, MANIFEST_FILE), JSON.stringify({
+      schemaVersion, vaultId, lastSyncedAt: syncedAt, counts, managedMarkdownFiles: [...claimed.values()],
+    }, null, 2));
+    return { syncedAt, counts, removedFiles, dirName: path.basename(dirPath), vaultId };
+  });
+}
+
+export function handleVaultWritePreRestore(msg = {}) {
+  return vaultResult('writePreRestore', msg, () => {
+    const dirPath = requireVaultDir(msg.dirPath);
+    const { payloadText, timestampKey } = msg;
+    if (!safeFilename(timestampKey) || !PRE_RESTORE_TIMESTAMP.test(timestampKey)) {
+      throw vaultError('invalid_path', '恢复前快照时间戳无效。');
+    }
+    if (typeof payloadText !== 'string') throw vaultError('invalid_payload', '恢复前快照数据无效。');
+    const vaultDir = vaultSubdir(dirPath, VAULT_DIR, true);
+    const snapshotsDir = vaultSubdir(vaultDir, SNAPSHOTS_DIR, true);
+    const stem = `pre-restore-${timestampKey}`;
+    let nextSerial = 1n;
+    for (const name of fs.readdirSync(snapshotsDir)) {
+      const match = safeFilename(name) && PRE_RESTORE_FILENAME.exec(name);
+      if (!match || match[1] !== timestampKey) continue;
+      // Do not reuse a pruned suffix: the new snapshot must sort last for this second.
+      const serial = BigInt(match[2] ?? '1');
+      if (serial >= nextSerial) nextSerial = serial + 1n;
+    }
+    let filename = '';
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const serial = nextSerial + BigInt(attempt);
+      const candidate = serial === 1n ? `${stem}.json` : `${stem}-${serial}.json`;
+      const targetPath = path.join(snapshotsDir, candidate);
+      try {
+        const fd = fs.openSync(targetPath, 'wx', 0o600);
+        try {
+          fs.writeFileSync(fd, payloadText, 'utf8');
+        } finally {
+          fs.closeSync(fd);
+        }
+        filename = candidate;
+        break;
+      } catch (err) {
+        if (err.code === 'EEXIST') continue;
+        throw err;
+      }
+    }
+    if (!filename) throw vaultError('io_error', '无法创建唯一恢复前快照文件。');
+    pruneSnapshots(snapshotsDir, PRE_RESTORE_FILENAME, 5, comparePreRestoreNames);
+    return { filename };
+  });
+}
+
+const VAULT_HANDLERS = new Map([
+  ['vault:pickDir', handleVaultPickDir],
+  ['vault:checkDir', handleVaultCheckDir],
+  ['vault:inspect', handleVaultInspect],
+  ['vault:readSnapshot', handleVaultReadSnapshot],
+  ['vault:write', handleVaultWrite],
+  ['vault:writePreRestore', handleVaultWritePreRestore],
+]);
+
 // ---- Native Messaging Main Loop ----
 
 function startHost() {
   const activeJobs = new Map();
+  const pendingVaultResponses = new Set();
 
-  const send = (payload) => {
+  const send = (payload, onWritten) => {
     try {
-      process.stdout.write(encodeNativeMessage(payload));
+      process.stdout.write(encodeNativeMessage(payload), onWritten);
     } catch {
+      onWritten?.();
       // Extension disconnected
     }
   };
@@ -675,6 +1181,43 @@ function startHost() {
   const handleMessage = async (msg) => {
     if (!msg || typeof msg !== 'object') return;
     const requestId = msg.requestId || '';
+
+    const vaultHandler = VAULT_HANDLERS.get(msg.type);
+    if (vaultHandler) {
+      const sendVaultResult = (result) => new Promise((resolve) => {
+        const chunkField = msg.type === 'vault:inspect' ? 'latestRawText'
+          : msg.type === 'vault:readSnapshot' ? 'rawText' : null;
+        const text = chunkField && typeof result?.[chunkField] === 'string' ? result[chunkField] : null;
+        if (text && Buffer.byteLength(JSON.stringify(result), 'utf8') > 700 * 1024) {
+          const chunks = [];
+          const chunkChars = 120 * 1024;
+          for (let offset = 0; offset < text.length; offset += chunkChars) {
+            chunks.push(text.slice(offset, offset + chunkChars));
+          }
+          for (let index = 0; index < chunks.length; index++) {
+            send({
+              type: 'vault:chunk',
+              requestId,
+              field: chunkField,
+              index,
+              total: chunks.length,
+              data: chunks[index],
+            });
+          }
+          send({ ...result, [chunkField]: null, chunkedField: chunkField, chunkCount: chunks.length }, resolve);
+          return;
+        }
+        send(result, resolve);
+      });
+      const response = Promise.resolve(vaultHandler(msg)).then(sendVaultResult);
+      pendingVaultResponses.add(response);
+      try {
+        await response;
+      } finally {
+        pendingVaultResponses.delete(response);
+      }
+      return;
+    }
 
     if (msg.type === 'ping' || msg.type === 'detect') {
       const agents = detectLocalAgents();
@@ -766,11 +1309,13 @@ function startHost() {
   });
 
   let shuttingDown = false;
-  const shutdown = (exitCode) => {
+  const shutdown = (exitCode, drainVault = false) => {
     if (shuttingDown) return;
     shuttingDown = true;
     cancelAll();
-    terminateAllChildren().finally(() => {
+    const terminated = terminateAllChildren();
+    const readyToExit = drainVault ? Promise.allSettled([terminated, ...pendingVaultResponses]) : terminated;
+    readyToExit.finally(() => {
       process.exit(exitCode);
     });
   };
@@ -782,7 +1327,7 @@ function startHost() {
       shutdown(1);
     }
   });
-  process.stdin.on('end', () => shutdown(0));
+  process.stdin.on('end', () => shutdown(0, true));
   process.on('SIGINT', () => shutdown(0));
   process.on('SIGTERM', () => shutdown(0));
 }

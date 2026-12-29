@@ -8,6 +8,7 @@
   const SEEN_PREFIX = 'seen:';
   const HIDDEN_PREFIX = 'hidden:';
   const JOB_PREFIX = 'job:';
+  const VAULT_META_KEY = 'newgang:vaultMeta';
   const GLOBAL_SCOPE_KEY = 'global';
   const GLOBAL_SCOPE_LABEL = '全局默认';
   const GLOBAL_SCOPE_OPTION_TEXT = '全局默认（所有 Tab 兜底）';
@@ -65,6 +66,15 @@
     openDashboardBtn: document.getElementById('open-dashboard-btn'),
     dashboardCount: document.getElementById('dashboard-count'),
     pagePill: document.getElementById('page-pill'),
+    vaultStatusBar: document.getElementById('vault-status-bar'),
+    vaultStatusDot: document.getElementById('vault-status-dot'),
+    vaultStatusText: document.getElementById('vault-status-text'),
+    vaultStatusAction: document.getElementById('vault-status-action'),
+    vaultGate: document.getElementById('vault-gate'),
+    vaultGateBadge: document.getElementById('vault-gate-badge'),
+    vaultGateTitle: document.getElementById('vault-gate-title'),
+    vaultGateDesc: document.getElementById('vault-gate-desc'),
+    vaultGateBtn: document.getElementById('vault-gate-btn'),
     tabBtns: {
       filter: document.getElementById('tab-btn-filter'),
       rules: document.getElementById('tab-btn-rules'),
@@ -202,6 +212,8 @@
     presetsAccordionUserToggled: false,
     presetsAccordionAutoOpenedKey: null,
     excludeDirty: false,
+    vaultMeta: null,
+    vaultSyncing: false,
   };
 
   let toastTimer = null;
@@ -2165,6 +2177,210 @@
     }
   }
 
+  function extractVaultMeta(response) {
+    if (!response || typeof response !== 'object') return null;
+    if (response.meta && typeof response.meta === 'object') return response.meta;
+    if (response.vaultMeta && typeof response.vaultMeta === 'object') return response.vaultMeta;
+    if (response.status && typeof response.status === 'object') return response.status;
+    if (typeof response.permissionState === 'string') return response;
+    return null;
+  }
+
+  function normalizeVaultMeta(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      dirty: Boolean(src.dirty),
+      lastChangeAt: Number.isFinite(Number(src.lastChangeAt)) ? Number(src.lastChangeAt) : 0,
+      lastSyncedAt: Number.isFinite(Number(src.lastSyncedAt)) ? Number(src.lastSyncedAt) : 0,
+      permissionState:
+        typeof src.permissionState === 'string' && src.permissionState
+          ? src.permissionState
+          : 'bridge_missing',
+      lastError: typeof src.lastError === 'string' ? src.lastError : '',
+      dirPath: typeof src.dirPath === 'string' ? src.dirPath.trim() : '',
+      dirName: typeof src.dirName === 'string' ? src.dirName.trim() : '',
+    };
+  }
+
+  function isVaultReady(meta) {
+    return Boolean(
+      meta &&
+        meta.permissionState === 'granted' &&
+        String(meta.dirPath || '').trim() &&
+        String(meta.dirName || '').trim()
+    );
+  }
+
+  function formatVaultTime(ts) {
+    if (!ts) return '';
+    const date = new Date(ts);
+    if (Number.isNaN(date.getTime())) return '';
+    const hh = String(date.getHours()).padStart(2, '0');
+    const mm = String(date.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  function renderVaultStatus(rawMeta) {
+    const meta = normalizeVaultMeta(rawMeta);
+    state.vaultMeta = meta;
+    const ready = isVaultReady(meta);
+    document.body.dataset.vaultGate = ready ? 'ready' : 'gated';
+
+    if (!ready) {
+      if (els.vaultStatusBar) {
+        els.vaultStatusBar.hidden = true;
+      }
+      if (els.vaultGate) {
+        let gateState = 'unbound';
+        let gateClass = 'is-unbound';
+        let badge = '第 2 步 · 绑定目录';
+        let title = '请先绑定本地数据目录';
+        let desc =
+          '本机桥接已就绪。选定数据目录后，筛岗规则、岗位档案、JD 批注与简历历史将自动落盘，关闭页面也不断开。';
+        let btnLabel = '前往选择数据目录';
+
+        if (meta.permissionState === 'bridge_missing') {
+          gateState = 'bridge_missing';
+          gateClass = 'is-bridge-missing';
+          badge = '第 1 步 · 安装桥接';
+          title = '请先连接本机存储桥接';
+          desc =
+            '为确保关闭页面后目录永不断开，请前往看板按指引完成一次本机桥接安装并绑定数据目录。';
+          btnLabel = '前往配置桥接';
+        } else if (meta.permissionState === 'needs_permission') {
+          gateState = 'needs_permission';
+          gateClass = 'is-warn';
+          badge = '目录授权已暂停';
+          title = '恢复本地目录读写授权';
+          desc = '请前往看板确认本机桥接与目录状态，恢复后立即补齐未落盘数据。';
+          btnLabel = '前往恢复授权';
+        } else if (meta.permissionState === 'conflict_empty_local') {
+          gateState = 'conflict_empty_local';
+          gateClass = 'is-warn';
+          badge = '发现已有备份';
+          title = '本地目录已有新岗备份数据';
+          desc =
+            '当前浏览器数据为空但目录已有金库快照，已暂停写入以防覆盖，请前往看板确认恢复。';
+          btnLabel = '前往确认恢复';
+        } else if (meta.permissionState === 'missing_dir') {
+          gateState = 'missing_dir';
+          gateClass = 'is-error';
+          badge = '目录不可访问';
+          title = '本地数据目录已移动或失效';
+          desc = meta.lastError || '原绑定目录无法访问，请重新选择数据目录以继续自动落盘。';
+          btnLabel = '重新选择目录';
+        } else if (meta.permissionState === 'io_error') {
+          gateState = 'io_error';
+          gateClass = 'is-error';
+          badge = '目录读写异常';
+          title = '本地数据目录读写失败';
+          desc = meta.lastError || '写入本地数据目录时发生异常，请前往看板检查目录权限与磁盘状态。';
+          btnLabel = '前往看板检查';
+        }
+
+        els.vaultGate.className = `vault-gate ${gateClass}`;
+        els.vaultGate.dataset.vaultState = gateState;
+        if (els.vaultGateBadge) els.vaultGateBadge.textContent = badge;
+        if (els.vaultGateTitle) els.vaultGateTitle.textContent = title;
+        if (els.vaultGateDesc) els.vaultGateDesc.textContent = desc;
+        if (els.vaultGateBtn) els.vaultGateBtn.textContent = btnLabel;
+        els.vaultGate.hidden = false;
+      }
+      return;
+    }
+
+    if (els.vaultGate) {
+      els.vaultGate.hidden = true;
+      delete els.vaultGate.dataset.vaultState;
+    }
+    if (!els.vaultStatusBar || !els.vaultStatusText || !els.vaultStatusAction) return;
+    els.vaultStatusBar.hidden = false;
+
+    let stateClass = 'is-ok';
+    let text = '';
+    let actionLabel = '管理';
+
+    if (!meta.dirty) {
+      stateClass = 'is-ok';
+      const time = formatVaultTime(meta.lastSyncedAt);
+      text = `自动落盘 · ${meta.dirName || '已绑定'}${time ? ` · ${time}` : ''}`;
+      actionLabel = '管理';
+    } else {
+      stateClass = 'is-syncing';
+      text = '自动落盘 · 有待同步变更';
+      actionLabel = '立即同步';
+    }
+
+    els.vaultStatusBar.className = `vault-status-bar ${stateClass}`;
+    els.vaultStatusText.textContent = text;
+    els.vaultStatusText.title = meta.lastError
+      ? `${text}（${meta.lastError}）`
+      : meta.dirPath
+        ? `${text}（${meta.dirPath}）`
+        : text;
+    els.vaultStatusAction.textContent = state.vaultSyncing ? '同步中…' : actionLabel;
+    els.vaultStatusAction.disabled = Boolean(state.vaultSyncing);
+  }
+
+  async function loadVaultStatus() {
+    let meta = null;
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'vault:getStatus' });
+      meta = extractVaultMeta(res);
+    } catch {
+      meta = null;
+    }
+    if (!meta) {
+      try {
+        const stored = await chrome.storage.local.get(VAULT_META_KEY);
+        if (stored && typeof stored[VAULT_META_KEY] === 'object') {
+          meta = stored[VAULT_META_KEY];
+        }
+      } catch {
+        meta = null;
+      }
+    }
+    renderVaultStatus(meta);
+  }
+
+  async function openVaultDashboard() {
+    const fallbackUrl = chrome.runtime.getURL('dashboard.html#vault');
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'openDashboard', hash: 'vault' });
+      if (res && res.ok === false) {
+        await openTab(fallbackUrl);
+      }
+    } catch {
+      await openTab(fallbackUrl);
+    }
+    window.close();
+  }
+
+  async function handleVaultStatusAction() {
+    const meta = state.vaultMeta;
+    if (isVaultReady(meta) && meta.dirty) {
+      if (state.vaultSyncing) return;
+      state.vaultSyncing = true;
+      renderVaultStatus(meta);
+      try {
+        const res = await chrome.runtime.sendMessage({ type: 'vault:syncNow' });
+        if (res && res.ok === false) {
+          showToast(res.error || '同步失败，请前往看板检查目录状态', true);
+        } else if (res) {
+          showToast('已同步到本地数据目录');
+        }
+      } catch {
+        showToast('同步失败，请前往看板检查目录状态', true);
+      } finally {
+        state.vaultSyncing = false;
+        await loadVaultStatus();
+      }
+      return;
+    }
+
+    await openVaultDashboard();
+  }
+
   async function openJobLink(item) {
     const safeUrl = safeJobDetailUrl(item?.url, item?.id);
     if (!safeUrl) {
@@ -2911,6 +3127,12 @@
     if (els.openDashboardBtn) {
       els.openDashboardBtn.addEventListener('click', handleOpenDashboard);
     }
+    if (els.vaultStatusAction) {
+      els.vaultStatusAction.addEventListener('click', handleVaultStatusAction);
+    }
+    if (els.vaultGateBtn) {
+      els.vaultGateBtn.addEventListener('click', openVaultDashboard);
+    }
 
     for (const key of TAB_KEYS) {
       const btn = els.tabBtns[key];
@@ -3168,6 +3390,10 @@
           renderTemplatesSection(false);
         }
 
+        if (changes[VAULT_META_KEY]) {
+          renderVaultStatus(changes[VAULT_META_KEY].newValue);
+        }
+
         if (statsMayChange) {
           scheduleStatsRefresh(180);
         }
@@ -3178,7 +3404,7 @@
   async function init() {
     initChips();
     bindEvents();
-    await Promise.all([loadStorageState(), loadActiveTab()]);
+    await Promise.all([loadStorageState(), loadActiveTab(), loadVaultStatus()]);
     selectPopupTab(state.pageKind === 'chat' ? 'chat' : 'filter', false);
     renderHeaderPill();
     renderDashboardBadge();

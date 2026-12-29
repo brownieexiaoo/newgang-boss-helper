@@ -1,9 +1,14 @@
 'use strict';
 
+if (typeof importScripts === 'function' && (!globalThis.JobCore || !globalThis.JobVault)) {
+  try { importScripts('core.js', 'vault.js'); } catch {}
+}
+
 const resumeRoute = /^https:\/\/www\.zhipin\.com\/web\/geek\/resume\/?(?:[?#].*)?$/;
 const resumePanelPath = 'resume-panel.html';
 const unsupportedSidePanel = '当前浏览器不支持侧栏（需 Chrome 114+ 或 Edge 114+）';
 const BINDINGS_SESSION_KEY = 'newgang:resumeTabBindings';
+const NATIVE_HOST_NAME = 'com.newgang.resume_bridge';
 const tabBindings = new Map();
 const tokenToTabId = new Map();
 
@@ -63,9 +68,10 @@ const hydrationPromise = chrome.storage?.session?.get
       })
   : Promise.resolve();
 
-async function openDashboard(jobId) {
+async function openDashboard(jobId, hash = '') {
   const baseUrl = chrome.runtime.getURL('dashboard.html');
-  const targetUrl = jobId ? `${baseUrl}#job=${encodeURIComponent(String(jobId))}` : baseUrl;
+  const fragment = jobId ? `job=${encodeURIComponent(String(jobId))}` : hash;
+  const targetUrl = fragment ? `${baseUrl}#${fragment}` : baseUrl;
   let existing;
   try {
     [existing] = await chrome.tabs.query({ url: `${baseUrl}*` });
@@ -82,10 +88,508 @@ async function openDashboard(jobId) {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== 'openDashboard') return;
-  openDashboard(message.jobId).then(
+  openDashboard(message.jobId, message.hash).then(
     () => sendResponse({ ok: true }),
     () => sendResponse({ ok: false }),
   );
+  return true;
+});
+
+// ---- Local Vault Auto-Sync ----
+
+const VAULT_PAUSE_TIMEOUT_MS = 5 * 60 * 1000;
+const EMPTY_LOCAL_VAULT_CONFLICT = 'conflict_empty_local';
+
+let vaultSyncTimer = null;
+let vaultSyncQueue = Promise.resolve();
+let vaultMetaQueue = Promise.resolve();
+let vaultChangeRevision = 0;
+let nativeVaultRequestId = 0;
+
+async function callNativeVault(message, timeoutMs = 15000) {
+  if (typeof globalThis.__newgangNativeVaultCall === 'function') {
+    return globalThis.__newgangNativeVaultCall(message, timeoutMs);
+  }
+  if (typeof chrome.runtime?.connectNative !== 'function') {
+    return { ok: false, code: 'bridge_missing', message: '未检测到本地桥接' };
+  }
+
+  let port;
+  try {
+    port = chrome.runtime.connectNative(NATIVE_HOST_NAME);
+  } catch (err) {
+    return { ok: false, code: 'bridge_missing', message: err?.message || '未安装本机桥接' };
+  }
+
+  const requestId = `vault-${++nativeVaultRequestId}`;
+  return new Promise((resolve) => {
+    let settled = false;
+    const chunkBuffers = new Map();
+    const finish = (result, disconnected = false) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!disconnected) port.disconnect();
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      finish({ ok: false, code: 'timeout', message: '本地桥接响应超时' });
+    }, timeoutMs);
+    port.onMessage.addListener((response) => {
+      if (response?.requestId !== requestId) return;
+      if (response.type === 'vault:chunk' && typeof response.field === 'string' && Number.isInteger(response.index)) {
+        let entry = chunkBuffers.get(response.field);
+        if (!entry) {
+          entry = [];
+          chunkBuffers.set(response.field, entry);
+        }
+        entry[response.index] = typeof response.data === 'string' ? response.data : '';
+        return;
+      }
+      if (typeof response.chunkedField === 'string' && Number.isInteger(response.chunkCount)) {
+        const parts = chunkBuffers.get(response.chunkedField) || [];
+        if (parts.length !== response.chunkCount || parts.some(part => typeof part !== 'string')) {
+          finish({ ok: false, code: 'io_error', message: '本地桥接分片传输不完整，请重试。' });
+          return;
+        }
+        finish({ ...response, [response.chunkedField]: parts.join('') });
+        return;
+      }
+      finish(response);
+    });
+    port.onDisconnect.addListener(() => {
+      const error = chrome.runtime.lastError;
+      finish({ ok: false, code: 'bridge_missing', message: error?.message || '未安装本机桥接' }, true);
+    });
+
+    try {
+      port.postMessage({ ...message, requestId });
+    } catch (err) {
+      finish({ ok: false, code: 'io_error', message: err?.message || String(err) });
+    }
+  });
+}
+
+function queueVaultSync(task) {
+  const result = vaultSyncQueue.then(task);
+  vaultSyncQueue = result.catch(() => {});
+  return result;
+}
+
+function queueVaultMeta(task) {
+  // A storage change must not be lost to a concurrent read/modify/write of vault metadata.
+  const result = vaultMetaQueue.then(task);
+  vaultMetaQueue = result.catch(() => {});
+  return result;
+}
+
+function isVaultSyncSuppressed(meta) {
+  return meta.suppressAutoSyncUntil > Date.now();
+}
+
+function readVaultMetaWithPauseExpiry(vault, storage, meta) {
+  if (meta.syncPaused && meta.syncPausedAt && Date.now() - meta.syncPausedAt > VAULT_PAUSE_TIMEOUT_MS) {
+    return vault.patchVaultMeta(storage, { syncPaused: false, syncPausedAt: 0 });
+  }
+  return meta;
+}
+
+function isVaultErrorState(state) {
+  return state === 'bridge_missing' || state === 'missing_dir' || state === 'io_error' || state === EMPTY_LOCAL_VAULT_CONFLICT;
+}
+
+function vaultErrorState(code) {
+  if (code === 'bridge_missing') return 'bridge_missing';
+  if (code === 'vault_mismatch') return EMPTY_LOCAL_VAULT_CONFLICT;
+  if (code === 'missing_dir' || code === 'not_writable') return 'missing_dir';
+  return 'io_error';
+}
+
+function updateVaultBadge(permissionState) {
+  const warn = isVaultErrorState(permissionState);
+  chrome.action?.setBadgeText?.({ text: warn ? '!' : '' })?.catch?.(() => {});
+  if (warn) chrome.action?.setBadgeBackgroundColor?.({ color: '#C63F1B' })?.catch?.(() => {});
+}
+
+async function updateVaultDirectoryStatus(vault, storage, meta, patch) {
+  if (Object.entries(patch).some(([key, value]) => meta[key] !== value)) {
+    meta = await vault.patchVaultMeta(storage, patch);
+  }
+  updateVaultBadge(meta.permissionState);
+  return meta;
+}
+
+function scheduleVaultSync() {
+  clearTimeout(vaultSyncTimer);
+  vaultSyncTimer = setTimeout(() => {
+    vaultSyncTimer = null;
+    syncVaultNow().catch(() => {});
+  }, 1000);
+}
+
+function writeNativeVault(vault, dirPath, all, options) {
+  const { expectedVaultId, ...buildOptions } = options || {};
+  const { payload: _omitPayload, ...wirePayload } = vault.buildVaultWritePayload(all, {
+    extensionVersion: chrome.runtime?.getManifest?.()?.version || '',
+    ...buildOptions,
+  });
+  return callNativeVault({
+    type: 'vault:write',
+    dirPath,
+    ...(expectedVaultId ? { expectedVaultId } : {}),
+    ...wirePayload,
+  }, 20000);
+}
+
+function recordVaultWrite(vault, storage, res, syncStartAt, syncStartRevision, bindingDirPath) {
+  return queueVaultMeta(async () => {
+    const current = await vault.readVaultMeta(storage);
+    const dirty = current.lastChangeAt > syncStartAt || vaultChangeRevision !== syncStartRevision;
+    const dirPath = bindingDirPath ?? current.dirPath;
+    const dirName = res.dirName || dirPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || dirPath;
+    const meta = await vault.patchVaultMeta(storage, {
+      dirty,
+      lastSyncedAt: res.syncedAt,
+      permissionState: 'granted',
+      bridgeAvailable: true,
+      dirName,
+      vaultId: res.vaultId || current.vaultId || '',
+      lastError: '',
+      vaultInitialized: true,
+      ...(bindingDirPath ? { dirPath, syncPaused: false, syncPausedAt: 0 } : {}),
+    });
+    updateVaultBadge('granted');
+    if (dirty && !meta.syncPaused && !isVaultSyncSuppressed(meta)) scheduleVaultSync();
+    return meta;
+  });
+}
+
+async function syncVaultNow(reason = 'auto', options) {
+  const core = globalThis.JobCore;
+  const vault = globalThis.JobVault;
+  const storage = chrome.storage?.local;
+  if (!core || !vault || !storage?.get || !storage?.set) return { ok: false, error: 'storage_unavailable' };
+
+  return queueVaultSync(async () => {
+    const meta = await queueVaultMeta(async () =>
+      readVaultMetaWithPauseExpiry(vault, storage, await vault.readVaultMeta(storage)));
+    if (meta.permissionState === EMPTY_LOCAL_VAULT_CONFLICT && options?.force !== true) {
+      updateVaultBadge(EMPTY_LOCAL_VAULT_CONFLICT);
+      return { ok: false, state: EMPTY_LOCAL_VAULT_CONFLICT, meta };
+    }
+    if ((meta.syncPaused && options?.force !== true) ||
+        (reason !== 'manual' && (!meta.dirty || isVaultSyncSuppressed(meta)))) {
+      return { ok: false, skipped: true, meta };
+    }
+
+    const { dirPath } = meta;
+    if (!dirPath) {
+      const { meta: status } = await getVaultStatus(vault, storage);
+      return { ok: false, state: status.permissionState, meta: status };
+    }
+
+    const setDirectoryStatus = (patch) => queueVaultMeta(async () =>
+      updateVaultDirectoryStatus(vault, storage, await vault.readVaultMeta(storage), patch));
+    const failSync = async (code, error) => {
+      const state = vaultErrorState(code);
+      await setDirectoryStatus({
+        permissionState: state,
+        lastError: error,
+        ...(state === 'bridge_missing' ? { bridgeAvailable: false, bridgeVersion: '' } : {}),
+      });
+      return { ok: false, state, error };
+    };
+
+    try {
+      const syncStartAt = Date.now();
+      const syncStartRevision = vaultChangeRevision;
+      const all = await storage.get(null);
+      const hasLocalData = core.hasUserData(all);
+      if (!hasLocalData || !meta.vaultInitialized) {
+        const rawInspect = await callNativeVault({ type: 'vault:inspect', dirPath }, 10000);
+        if (!rawInspect.ok) return failSync(rawInspect.code, rawInspect.message || '无法检查本地金库');
+        const inspection = vault.parseNativeInspectResult(rawInspect);
+        if (inspection.hasVault && inspection.latest?.ok && core.hasUserData(inspection.latest.parsed.data)) {
+          await setDirectoryStatus({
+            permissionState: EMPTY_LOCAL_VAULT_CONFLICT,
+            lastError: hasLocalData
+              ? '检测到该目录已有未合并的金库备份，已暂停自动覆盖，请打开看板确认合并或恢复。'
+              : '检测到本机数据为空但本地目录已有金库备份，已暂停自动写入，请打开看板确认恢复。',
+            dirty: true,
+          });
+          return { ok: false, state: EMPTY_LOCAL_VAULT_CONFLICT };
+        }
+      }
+
+      const res = await writeNativeVault(vault, dirPath, all, { expectedVaultId: meta.vaultId || '' });
+      if (!res.ok) return failSync(res.code, res.message || '本地金库写入失败');
+      await recordVaultWrite(vault, storage, res, syncStartAt, syncStartRevision);
+      return { ok: true, syncedAt: res.syncedAt, counts: res.counts, removedFiles: res.removedFiles };
+    } catch (err) {
+      return failSync('io_error', err?.message || String(err));
+    }
+  });
+}
+
+function writeVaultDir(vault, storage, { dirPath, forceDailySnapshot }) {
+  return queueVaultSync(async () => {
+    const syncStartAt = Date.now();
+    const syncStartRevision = vaultChangeRevision;
+    const all = await storage.get(null);
+    const res = await writeNativeVault(vault, dirPath, all, { forceDailySnapshot });
+    if (!res.ok) return res;
+
+    const meta = await recordVaultWrite(vault, storage, res, syncStartAt, syncStartRevision, dirPath);
+    return { ok: true, syncedAt: res.syncedAt, counts: res.counts, removedFiles: res.removedFiles, meta };
+  });
+}
+
+function writeVaultPreRestore(vault, storage, { dirPath, allStorage }) {
+  return queueVaultSync(async () => {
+    const { payload: _omitPayload, ...wirePayload } = vault.buildPreRestoreWritePayload(
+      allStorage ?? await storage.get(null),
+      { extensionVersion: chrome.runtime?.getManifest?.()?.version || '' },
+    );
+    return callNativeVault({ type: 'vault:writePreRestore', dirPath, ...wirePayload });
+  });
+}
+
+let vaultSuppressionTimer = null;
+let lastSuppressedChangeAt = 0;
+
+function scheduleSuppressionReconcile(delayMs) {
+  clearTimeout(vaultSuppressionTimer);
+  vaultSuppressionTimer = setTimeout(() => {
+    vaultSuppressionTimer = null;
+    const vault = globalThis.JobVault;
+    const storage = chrome.storage?.local;
+    if (!vault || !storage?.get || !storage?.set) return;
+    queueVaultMeta(async () => {
+      const meta = await readVaultMetaWithPauseExpiry(vault, storage, await vault.readVaultMeta(storage));
+      if (isVaultSyncSuppressed(meta)) {
+        scheduleSuppressionReconcile(Math.max(50, meta.suppressAutoSyncUntil - Date.now() + 50));
+        return;
+      }
+      if (lastSuppressedChangeAt > (meta.lastSyncedAt || 0)) {
+        await vault.patchVaultMeta(storage, { dirty: true, lastChangeAt: lastSuppressedChangeAt });
+        vaultChangeRevision++;
+        if (!meta.syncPaused) scheduleVaultSync();
+      }
+    }).catch(() => {});
+  }, Math.max(50, delayMs));
+}
+
+function notifyResumeTabsVaultStatus(meta) {
+  if (!chrome.tabs?.query || !chrome.tabs?.sendMessage) return;
+  chrome.tabs.query({ url: 'https://www.zhipin.com/web/geek/*' }).then((tabs) => {
+    for (const tab of tabs || []) {
+      if (Number.isInteger(tab?.id)) {
+        chrome.tabs.sendMessage(tab.id, { type: 'vault:statusChanged', meta }).catch?.(() => {});
+      }
+    }
+  }).catch?.(() => {});
+}
+
+function onVaultStorageChanged(changes) {
+  const core = globalThis.JobCore;
+  const vault = globalThis.JobVault;
+  const storage = chrome.storage?.local;
+  if (!vault) return;
+
+  const metaChange = changes[vault.VAULT_META_KEY];
+  if (metaChange) {
+    updateVaultBadge(metaChange.newValue?.permissionState);
+    notifyResumeTabsVaultStatus(metaChange.newValue);
+  }
+  if (!core || !storage?.get || !storage?.set || !Object.keys(changes).some(core.isBackupKey)) return;
+
+  return queueVaultMeta(async () => {
+    const storedMeta = await vault.readVaultMeta(storage);
+    if (isVaultSyncSuppressed(storedMeta)) {
+      lastSuppressedChangeAt = Date.now();
+      vaultChangeRevision++;
+      scheduleSuppressionReconcile(storedMeta.suppressAutoSyncUntil - lastSuppressedChangeAt + 50);
+      return;
+    }
+    const meta = await readVaultMetaWithPauseExpiry(vault, storage, storedMeta);
+    await vault.patchVaultMeta(storage, { dirty: true, lastChangeAt: Date.now() });
+    vaultChangeRevision++;
+    if (!meta.syncPaused) scheduleVaultSync();
+  }).catch(() => {});
+}
+
+if (chrome.storage?.onChanged?.addListener) {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'local') return onVaultStorageChanged(changes);
+  });
+} else {
+  chrome.storage?.local?.onChanged?.addListener(onVaultStorageChanged);
+}
+
+function syncVaultOnWake() {
+  const vault = globalThis.JobVault;
+  const storage = chrome.storage?.local;
+  if (!vault || !storage?.get || !storage?.set) return;
+
+  return getVaultStatus(vault, storage).then(({ meta }) => {
+    if (meta.dirty && meta.permissionState === 'granted') return syncVaultNow('startup');
+  }).catch(() => {});
+}
+
+chrome.runtime?.onStartup?.addListener?.(syncVaultOnWake);
+chrome.runtime?.onInstalled?.addListener?.(syncVaultOnWake);
+syncVaultOnWake();
+
+function getVaultStatus(vault, storage) {
+  return queueVaultMeta(async () => {
+    const { [vault.VAULT_META_KEY]: rawMeta } = await storage.get(vault.VAULT_META_KEY);
+    const storedMeta = { ...vault.defaultVaultMeta(), ...rawMeta };
+    const meta = await readVaultMetaWithPauseExpiry(vault, storage, storedMeta);
+    if (storedMeta.syncPaused && !meta.syncPaused && meta.dirty && !isVaultSyncSuppressed(meta)) scheduleVaultSync();
+    const res = await callNativeVault({ type: 'detect' }, 5000);
+    const bridgeVersion = res.hostVersion || '';
+    const majorVersion = Number(String(bridgeVersion).split('.', 1)[0]);
+    if (!res.ok || res.code === 'bridge_missing' || !Number.isInteger(majorVersion) || majorVersion < 2) {
+      return { ok: true, meta: await updateVaultDirectoryStatus(vault, storage, meta, {
+        permissionState: 'bridge_missing',
+        bridgeAvailable: false,
+        bridgeVersion: '',
+        lastError: res.message || '',
+      }) };
+    }
+
+    const patch = { bridgeAvailable: true, bridgeVersion, lastError: '' };
+    if (!meta.dirPath) {
+      patch.permissionState = 'unbound';
+      patch.dirName = '';
+    } else {
+      const check = await callNativeVault({ type: 'vault:checkDir', dirPath: meta.dirPath }, 5000);
+      if (!check.ok) {
+        patch.permissionState = check.code === 'bridge_missing' ? 'bridge_missing' : 'missing_dir';
+        patch.lastError = check.message || '目录不可访问';
+      } else if (meta.vaultId && check.vaultId && meta.vaultId !== check.vaultId) {
+        patch.permissionState = EMPTY_LOCAL_VAULT_CONFLICT;
+        patch.dirName = check.dirName || meta.dirName;
+        patch.lastError = '该目录中的金库标识与当前绑定不一致，已暂停自动写入以防覆盖，请打开看板确认。';
+      } else if (meta.permissionState === EMPTY_LOCAL_VAULT_CONFLICT) {
+        patch.permissionState = EMPTY_LOCAL_VAULT_CONFLICT;
+        patch.dirName = check.dirName || meta.dirName;
+        patch.lastError = meta.lastError;
+      } else if (meta.permissionState === 'io_error') {
+        patch.permissionState = 'io_error';
+        patch.dirName = check.dirName || meta.dirName;
+        patch.lastError = meta.lastError || '上次金库写入失败，请手动重试或重新选择目录。';
+      } else {
+        patch.permissionState = 'granted';
+        patch.dirName = check.dirName || meta.dirName;
+        if (check.vaultId && !meta.vaultId) patch.vaultId = check.vaultId;
+      }
+    }
+    const updatedMeta = await updateVaultDirectoryStatus(vault, storage, meta, patch);
+    if (updatedMeta.permissionState === 'granted' && updatedMeta.dirty && !updatedMeta.syncPaused && !isVaultSyncSuppressed(updatedMeta)) {
+      scheduleVaultSync();
+    }
+    return { ok: true, meta: updatedMeta };
+  });
+}
+
+async function setVaultPaused(vault, storage, paused) {
+  await queueVaultMeta(async () => {
+    if (paused) {
+      clearTimeout(vaultSyncTimer);
+      vaultSyncTimer = null;
+    }
+    const meta = await vault.patchVaultMeta(storage, {
+      syncPaused: paused,
+      syncPausedAt: paused ? Date.now() : 0,
+    });
+    if (!paused && meta.dirty) scheduleVaultSync();
+  });
+  // A running sync may still need the metadata queue to finish.
+  if (paused) await vaultSyncQueue;
+  return { ok: true };
+}
+
+function isTrustedExtensionPageSender(sender) {
+  if (sender?.id !== chrome.runtime.id) return false;
+  if (!sender?.tab) return true;
+  const extPrefix = chrome.runtime.getURL('');
+  const senderUrl = String(sender.url || sender.tab?.url || '');
+  return Boolean(extPrefix && senderUrl.startsWith(extPrefix));
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const type = message?.type;
+  if (typeof type !== 'string' || !type.startsWith('vault:')) return;
+
+  if (sender?.id !== chrome.runtime.id) {
+    sendResponse({ ok: false, error: 'forbidden_sender' });
+    return;
+  }
+  if (type !== 'vault:getStatus' && !isTrustedExtensionPageSender(sender)) {
+    sendResponse({ ok: false, error: 'forbidden_sender' });
+    return;
+  }
+
+  const vault = globalThis.JobVault;
+  const storage = chrome.storage?.local;
+  if (!vault || !storage?.get || !storage?.set) {
+    sendResponse({ ok: false, error: 'storage_unavailable' });
+    return;
+  }
+
+  let result;
+  switch (type) {
+    case 'vault:getStatus':
+      result = getVaultStatus(vault, storage);
+      break;
+    case 'vault:syncNow':
+      result = syncVaultNow('manual', { force: message.force });
+      break;
+    case 'vault:setPaused':
+      result = setVaultPaused(vault, storage, Boolean(message.paused));
+      break;
+    case 'vault:pickDir':
+      result = callNativeVault({ type, defaultPath: message.defaultPath || '' }, 120000);
+      break;
+    case 'vault:checkDir':
+      result = callNativeVault({ type, dirPath: message.dirPath }, 8000);
+      break;
+    case 'vault:inspect':
+      result = callNativeVault({ type, dirPath: message.dirPath }, 15000).then(res =>
+        res.ok ? { ok: true, inspection: vault.parseNativeInspectResult(res) } : res);
+      break;
+    case 'vault:readSnapshot':
+      result = callNativeVault({ type, dirPath: message.dirPath, filename: message.filename }, 10000).then(res => {
+        if (!res.ok) return res;
+        const parsed = globalThis.JobCore.parseBackupPayload(res.rawText);
+        const error = parsed.error || null;
+        return {
+          ok: parsed.ok,
+          snapshot: {
+            name: res.name || message.filename,
+            kind: String(message.filename || '').startsWith('pre-restore-') ? 'pre-restore' : 'daily',
+            ok: parsed.ok,
+            exportedAt: parsed.exportedAt,
+            stats: parsed.stats,
+            data: parsed.data,
+            error,
+          },
+          error,
+        };
+      });
+      break;
+    case 'vault:writeDir':
+      result = writeVaultDir(vault, storage, message);
+      break;
+    case 'vault:writePreRestore':
+      result = writeVaultPreRestore(vault, storage, message);
+      break;
+    default:
+      return;
+  }
+  result.then(sendResponse, err => sendResponse({ ok: false, error: err?.message || String(err) }));
   return true;
 });
 
@@ -257,6 +761,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === 'resume:openSidePanel' && resumeRoute.test(sender.url ?? '')) {
+    // The panel owns the vault gate; awaiting storage here would lose the click gesture.
     openResumeSidePanel(tabId, sender.url ?? '', sender.tab?.windowId ?? null).then(sendResponse);
     return true;
   }
@@ -284,10 +789,8 @@ chrome.tabs.onRemoved?.addListener((tabId) => {
 // ---- Background-Owned Native Messaging Bridge & Persistent Parse Lifecycle ----
 
 const BRIDGE_PORT_NAME = 'newgang-resume-bridge';
-const NATIVE_HOST_NAME = 'com.newgang.resume_bridge';
 const HISTORY_STORAGE_KEY = 'newgang:resumeHistory';
 const LAST_OUTCOME_SESSION_KEY = 'newgang:resumeLastOutcome';
-const MAX_HISTORY_RECORDS = 10;
 
 const bridgePortsByScope = new Map();
 const activeJobsByScope = new Map();
@@ -458,12 +961,23 @@ function mutateHistorySerialized(op, payload = {}) {
   }
   const task = async () => {
     try {
-      if (op === 'clear') {
-        if (typeof chrome.storage.local.remove === 'function') {
-          await chrome.storage.local.remove(HISTORY_STORAGE_KEY);
-        } else {
-          await chrome.storage.local.set({ [HISTORY_STORAGE_KEY]: [] });
+      const vault = globalThis.JobVault;
+      const core = globalThis.JobCore;
+      if (vault && core?.isVaultReady) {
+        const metaRes = await chrome.storage.local.get(vault.VAULT_META_KEY);
+        const rawMeta = metaRes?.[vault.VAULT_META_KEY];
+        if (!rawMeta || !core.isVaultReady(rawMeta)) {
+          return {
+            ok: false,
+            error: 'vault_not_ready',
+            message: '本地数据目录未就绪，已暂停写入简历历史，请先绑定或恢复目录授权。',
+            recordId: null,
+            records: null,
+          };
         }
+      }
+      if (op === 'clear' && typeof chrome.storage.local.remove === 'function') {
+        await chrome.storage.local.remove(HISTORY_STORAGE_KEY);
         return { ok: true, recordId: null, records: [] };
       }
 
@@ -478,10 +992,13 @@ function mutateHistorySerialized(op, payload = {}) {
           return { ok: false, error: 'invalid_record', recordId: null, records: existing };
         }
         recordId = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : createBindingToken();
+        const parsedAt = Number(rec.parsedAt) || Date.now();
+        const updatedAt = Number.isFinite(rec.updatedAt) && rec.updatedAt > 0 ? rec.updatedAt : parsedAt;
         const normalized = {
           id: recordId,
           fileName: String(rec.fileName || '本地简历.pdf'),
-          parsedAt: Number(rec.parsedAt) || Date.now(),
+          parsedAt,
+          updatedAt,
           parsedByLabel: String(rec.parsedByLabel || '本地 Agent'),
           data: rec.data,
           warnings: Array.isArray(rec.warnings) ? rec.warnings.filter((w) => typeof w === 'string' && w.trim()) : [],
@@ -489,7 +1006,7 @@ function mutateHistorySerialized(op, payload = {}) {
             ? [...new Set(rec.syncedCardKeys.filter((k) => typeof k === 'string' && k.trim()))]
             : [],
         };
-        next = [normalized, ...existing.filter((item) => item && item.id !== recordId)].slice(0, MAX_HISTORY_RECORDS);
+        next = [normalized, ...existing.filter((item) => item && item.id !== recordId)];
       } else if (op === 'update') {
         const id = typeof payload.id === 'string' ? payload.id : '';
         const idx = existing.findIndex((item) => item && item.id === id);
@@ -507,6 +1024,7 @@ function mutateHistorySerialized(op, payload = {}) {
         if (Array.isArray(payload.syncedCardKeys)) {
           updated.syncedCardKeys = [...new Set(payload.syncedCardKeys.filter((k) => typeof k === 'string' && k.trim()))];
         }
+        updated.updatedAt = Date.now();
         next = [...existing];
         next[idx] = updated;
         recordId = id;
@@ -514,6 +1032,8 @@ function mutateHistorySerialized(op, payload = {}) {
         const id = typeof payload.id === 'string' ? payload.id : '';
         next = existing.filter((item) => item && item.id !== id);
         recordId = id;
+      } else if (op === 'clear') {
+        next = [];
       } else {
         return { ok: false, error: 'unknown_op', recordId: null, records: existing };
       }
@@ -521,7 +1041,35 @@ function mutateHistorySerialized(op, payload = {}) {
       if (next.length === 0 && typeof chrome.storage.local.remove === 'function') {
         await chrome.storage.local.remove(HISTORY_STORAGE_KEY);
       } else {
-        await chrome.storage.local.set({ [HISTORY_STORAGE_KEY]: next });
+        try {
+          await chrome.storage.local.set({ [HISTORY_STORAGE_KEY]: next });
+        } catch (err) {
+          if (!/quota/i.test(`${err?.name ?? ''} ${err?.message ?? String(err)}`)) throw err;
+          return {
+            ok: false,
+            error: 'quota_exceeded',
+            message: '本地存储空间已满，未删除旧记录，请先清理不需要的简历记录或检查本地目录同步',
+            recordId: null,
+            records: existing,
+          };
+        }
+        const storage = chrome.storage.local;
+        if (typeof storage.getBytesInUse === 'function') {
+          let bytesUsed;
+          try {
+            bytesUsed = await storage.getBytesInUse(null);
+          } catch {
+            // The mutation has already succeeded; usage telemetry is optional.
+          }
+          if (bytesUsed >= (storage.QUOTA_BYTES || 10485760) * 0.8) {
+            return {
+              ok: true,
+              recordId,
+              records: next,
+              quotaWarning: '本地扩展存储已使用超过 80%，建议保持本地目录自动落盘并按需清理不再使用的简历记录。',
+            };
+          }
+        }
       }
       return { ok: true, recordId, records: next };
     } catch {
@@ -668,13 +1216,15 @@ function ensureNativeHostPort() {
           parsedByLabel,
           data: msg.data,
           warnings: msg.warnings,
-        }).then(({ ok: persistedOk, recordId }) => {
+        }).then(({ ok: persistedOk, recordId, error: historyError, quotaWarning }) => {
           const payload = {
             ...msg,
             fileName: finishedJob.fileName,
             parsedByLabel,
             historyRecordId: persistedOk ? recordId : null,
             persistenceFailed: !persistedOk,
+            historyError,
+            quotaWarning: quotaWarning || undefined,
           };
           const scopePorts = bridgePortsByScope.get(scopeKey);
           if (scopePorts && scopePorts.size > 0) {
@@ -687,6 +1237,8 @@ function ensureNativeHostPort() {
               parsedByLabel,
               historyRecordId: persistedOk ? recordId : null,
               persistenceFailed: !persistedOk,
+              historyError,
+              quotaWarning: quotaWarning || undefined,
               data: persistedOk ? undefined : msg.data,
               warnings: persistedOk ? undefined : (Array.isArray(msg.warnings) ? msg.warnings : []),
               finishedAt: Date.now(),

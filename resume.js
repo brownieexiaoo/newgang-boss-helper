@@ -9,6 +9,10 @@
     window.top === window &&
     /^\/web\/geek\/resume\/?$/.test(location.pathname);
 
+  const VAULT_META_KEY = globalThis.JobCore?.VAULT_META_KEY || 'newgang:vaultMeta';
+  const isVaultReady = meta => typeof globalThis.JobCore?.isVaultReady === 'function'
+    ? globalThis.JobCore.isVaultReady(meta)
+    : Boolean(meta && meta.permissionState === 'granted' && String(meta.dirName || '').trim());
   const PORT_NAME = 'newgang-resume-panel';
   const UI_ATTR = 'data-boss-job-helper-ui';
   const UI_SELECTOR = `[${UI_ATTR}]`;
@@ -93,7 +97,11 @@
   const inputValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   const textareaValueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
 
+  let vaultReady = false;
+  let vaultMetaChanged = false;
   let route = false;
+  let panelEnabled;
+  let panelSync = Promise.resolve();
   let session = null;
   let entry = null;
   let sheet = null;
@@ -182,7 +190,7 @@
     button.type = 'button';
     button.addEventListener('click', async () => {
       if (!contextAlive()) { teardown(); return; }
-      if (!isResumeRoute()) return;
+      if (!vaultReady || !isResumeRoute()) return;
       status.textContent = '';
       try {
         const result = await chrome.runtime.sendMessage({ type: 'resume:openSidePanel' });
@@ -237,13 +245,15 @@
   }
 
   function syncSidePanel(enabled) {
-    try {
-      chrome.runtime.sendMessage({ type: 'resume:syncSidePanel', enabled }).catch(() => {
-        if (!contextAlive()) teardown();
-      });
-    } catch {
+    if (panelEnabled === enabled) return;
+    panelEnabled = enabled;
+    panelSync = panelSync.then(() => {
+      if (panelEnabled === enabled && contextAlive()) {
+        return chrome.runtime.sendMessage({ type: 'resume:syncSidePanel', enabled });
+      }
+    }).catch(() => {
       if (!contextAlive()) teardown();
-    }
+    });
   }
 
   // ---- Active Form Inspection & Safe Field Fill ----
@@ -564,6 +574,7 @@
       try {
         writeTextToControl(target.control, value);
         await waitFrame();
+        if (!sessionAlive(active)) return;
         const readBack = readControlValue(target.control).trim();
         if (readBack === value || readBack.replace(/\s+/g, ' ') === value.replace(/\s+/g, ' ')) {
           filled.push({ key: item.key, label: target.label });
@@ -575,6 +586,7 @@
       }
     }
 
+    if (!sessionAlive(active)) return;
     send(active, {
       type: 'form:filled',
       requestId,
@@ -590,7 +602,7 @@
 
   function sessionAlive(active) {
     if (!contextAlive()) { teardown(); return false; }
-    return session === active && isResumeRoute();
+    return vaultReady && session === active && isResumeRoute();
   }
 
   function send(active, message) {
@@ -671,12 +683,40 @@
     window.removeEventListener('pageshow', syncRoute);
   }
 
+  let wasResumeUrl = false;
+
+  function refreshVaultStatus() {
+    if (!contextAlive()) return;
+    chrome.runtime.sendMessage({ type: 'vault:getStatus' }).then((res) => {
+      const ready = isVaultReady(res?.meta);
+      if (ready === vaultReady) return;
+      vaultReady = ready;
+      syncRoute();
+    }, () => {});
+  }
+
   function syncRoute() {
     if (!contextAlive()) { teardown(); return; }
-    if (!isResumeRoute()) { stopRoute(); return; }
+    const onResume = isResumeRoute();
+    if (!onResume) {
+      wasResumeUrl = false;
+      stopRoute();
+      return;
+    }
+    if (!wasResumeUrl) {
+      wasResumeUrl = true;
+      refreshVaultStatus();
+    }
+    if (!vaultReady) {
+      stopRoute();
+      syncSidePanel(false);
+      return;
+    }
     if (!route) {
       route = true;
       syncSidePanel(true);
+      mountEntry();
+      return;
     }
     if (session) scheduleFormSync(session);
     else if (!mountFrame) mountFrame = requestAnimationFrame(mountEntry);
@@ -735,5 +775,16 @@
   window.addEventListener('popstate', syncRoute);
   window.addEventListener('pagehide', stopRoute);
   window.addEventListener('pageshow', syncRoute);
-  syncRoute();
+  chrome.runtime.onMessage?.addListener((message) => {
+    if (message?.type !== 'vault:statusChanged') return;
+    vaultMetaChanged = true;
+    const ready = isVaultReady(message.meta);
+    if (ready === vaultReady) return;
+    vaultReady = ready;
+    syncRoute();
+  });
+  chrome.runtime.sendMessage({ type: 'vault:getStatus' }).then(res => {
+    if (!vaultMetaChanged) vaultReady = isVaultReady(res?.meta);
+    syncRoute();
+  }, syncRoute);
 })();
