@@ -71,6 +71,11 @@
     }
     .boss-job-helper-record-bar { margin: 0 0 12px; background: var(--record-paper); border: 1px solid var(--record-rule);
       border-radius: 10px; min-width: 0; box-shadow: 0 2px 8px rgba(27,25,23,0.05); }
+    .boss-job-helper-ai-drawer-host { display: block; min-width: 0; }
+    .boss-job-helper-ai-drawer-host[hidden] { display: none !important; }
+    .boss-job-helper-record-bar.boss-job-helper-ai-shadow-root {
+      margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+    }
     .boss-job-helper-record-row, .boss-job-helper-record-actions, .boss-job-helper-record-pills {
       display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
     }
@@ -557,8 +562,12 @@
     aiContext.version++;
   }
 
+  let settingsWriteGen = 0;
+
   function applyCopilotSettings(raw) {
-    aiContext.settings = safeCopilotSettings(raw);
+    const next = safeCopilotSettings(raw);
+    aiContext.settings = next;
+    aiContext.selectedAgentId = next.preferredAgent || '';
     aiContext.version++;
   }
 
@@ -587,8 +596,8 @@
   function getSelectedAgent() {
     const available = getAvailableAgents();
     if (!available.length) return null;
-    return matchAgentPreference(available, aiContext.selectedAgentId)
-      || matchAgentPreference(available, aiContext.settings.preferredAgent)
+    return matchAgentPreference(available, aiContext.settings.preferredAgent)
+      || matchAgentPreference(available, aiContext.selectedAgentId)
       || available[0];
   }
 
@@ -649,8 +658,12 @@
   }
 
   async function saveCopilotSettings(patch) {
+    const writeGen = ++settingsWriteGen;
     const next = safeCopilotSettings({ ...aiContext.settings, ...patch });
     aiContext.settings = next;
+    if (typeof next.preferredAgent === 'string') {
+      aiContext.selectedAgentId = next.preferredAgent;
+    }
     aiContext.version++;
     schedule();
     const res = await sendRuntimeMessage({
@@ -659,7 +672,7 @@
       defaultResumeId: next.defaultResumeId,
       preferredAgent: next.preferredAgent,
     });
-    if (res?.ok && (res.settings || res.copilotSettings)) {
+    if (res?.ok && (res.settings || res.copilotSettings) && settingsWriteGen === writeGen) {
       applyCopilotSettings(res.settings || res.copilotSettings);
       schedule();
       return true;
@@ -669,6 +682,7 @@
 
   async function detectCopilotAgents(force = false) {
     if (detectAgentsPromise && !force) return detectAgentsPromise;
+    const startSettingsGen = settingsWriteGen;
     aiContext.detecting = true;
     aiContext.version++;
     schedule();
@@ -676,7 +690,7 @@
       try {
         const res = await sendRuntimeMessage({ type: 'copilot:detectAgents', force: Boolean(force) });
         if (res) {
-          if (res.settings || res.copilotSettings) {
+          if ((res.settings || res.copilotSettings) && settingsWriteGen === startSettingsGen) {
             applyCopilotSettings(res.settings || res.copilotSettings);
           }
           if (Array.isArray(res.resumes)) {
@@ -977,6 +991,7 @@
     }
     if (changes[COPILOT_SETTINGS_KEY]) {
       session.changedWhileLoading?.add(COPILOT_SETTINGS_KEY);
+      settingsWriteGen++;
       applyCopilotSettings(changes[COPILOT_SETTINGS_KEY].newValue);
       changed = true;
     }
@@ -1135,6 +1150,7 @@
       setNotesDrawerOpen(view, false);
       openAiDrawerJobIds.add(view.id);
     }
+    if (view.aiDrawerHost) view.aiDrawerHost.hidden = !open;
     view.aiDrawer.hidden = !open;
     view.aiMatch.setAttribute('aria-expanded', String(open));
     view.aiBtnChevron.textContent = open ? ' ▴' : ' ▾';
@@ -1261,57 +1277,25 @@
       scopeKey: run.scopeKey || `dashboard:${id}:match`,
       requestId: run.requestId || '',
     });
-    if (res?.ok && activeRuns.get(id) === run) {
+    if (res?.ok && res.cancelled === true && activeRuns.get(id) === run) {
       activeRuns.delete(id);
       aiErrors.set(id, { code: 'cancelled', message: formatCopilotError('cancelled') });
       syncAiTickTimer();
       schedule();
     } else if (activeRuns.get(id) === run) {
       run.stopping = false;
+      if (run.token) cancelledRunTokens.delete(run.token);
       schedule();
+      await syncActiveRuns(id);
     }
   }
 
-  async function openAiDrawer(view, { autoRunIfUndiagnosed = false } = {}) {
+  async function openAiDrawer(view) {
     const { id } = view;
     const active = session;
     if (!vaultReady || !active?.ready) return;
     setAiDrawerOpen(view, true);
-
-    const hasDiagnosis = Boolean(records.get(id)?.ai?.match);
-    const alreadyRunning = activeRuns.has(id);
-    if (!autoRunIfUndiagnosed || hasDiagnosis || alreadyRunning) {
-      Promise.all([detectCopilotAgents(false), syncActiveRuns(id)]);
-      return;
-    }
-
-    view.aiPreparing = true;
-    schedule();
-    try {
-      const [saved] = await Promise.all([
-        saveLiveSnapshotIfNeeded(view, active),
-        detectCopilotAgents(false),
-        syncActiveRuns(id),
-      ]);
-      if (session !== active || dossier !== view) return;
-      view.aiPreparing = false;
-      if (view.aiDrawer.hidden || activeRuns.has(id) || records.get(id)?.ai?.match) {
-        schedule();
-        return;
-      }
-      const agent = getSelectedAgent();
-      const resume = getSelectedResume();
-      if (saved.ok && agent && !aiContext.hostOutdated && resume) {
-        await startAiMatch(view, { mode: 'resume_jd', skipSnapshotSave: true });
-        return;
-      }
-      schedule();
-    } finally {
-      if (dossier === view && view.aiPreparing) {
-        view.aiPreparing = false;
-        schedule();
-      }
-    }
+    Promise.all([detectCopilotAgents(false), syncActiveRuns(id)]);
   }
 
   function computeAiStaleInfo(record, detailCtx) {
@@ -1531,7 +1515,7 @@
     const actions = element('div', 'boss-job-helper-ai-banner-actions');
     if (canRun) {
       const retry = button(isCancelled ? '重新开始' : '重试', 'boss-job-helper-ai-mini-btn');
-      retry.addEventListener('click', () => startAiMatch(view));
+      retry.addEventListener('click', event => { if (event.isTrusted) startAiMatch(view); });
       actions.append(retry);
     }
     if (!isCancelled) {
@@ -1605,7 +1589,7 @@
       const importBtn = button('去导入简历 PDF ↗', 'boss-job-helper-record-primary');
       importBtn.addEventListener('click', openBossResumePage);
       const jdOnlyBtn = button('仅分析 JD（不结合简历）');
-      jdOnlyBtn.addEventListener('click', () => startAiMatch(view, { mode: 'jd_only' }));
+      jdOnlyBtn.addEventListener('click', event => { if (event.isTrusted) startAiMatch(view, { mode: 'jd_only' }); });
       actions.append(importBtn, jdOnlyBtn);
       card.append(actions);
       return card;
@@ -1618,7 +1602,7 @@
     );
     const actions = element('div', 'boss-job-helper-ai-notice-actions');
     const runBtn = button('开始诊断', 'boss-job-helper-record-primary');
-    runBtn.addEventListener('click', () => startAiMatch(view, { mode: 'resume_jd' }));
+    runBtn.addEventListener('click', event => { if (event.isTrusted) startAiMatch(view, { mode: 'resume_jd' }); });
     actions.append(runBtn);
     card.append(actions);
     return card;
@@ -1636,7 +1620,9 @@
       const actions = element('div', 'boss-job-helper-ai-banner-actions');
       if (canRun) {
         const rerun = button(isUpgrade ? '升级为个性化诊断' : '重新诊断', 'boss-job-helper-ai-mini-btn boss-job-helper-record-primary');
-        rerun.addEventListener('click', () => startAiMatch(view, isUpgrade ? { mode: 'resume_jd' } : {}));
+        rerun.addEventListener('click', event => {
+          if (event.isTrusted) startAiMatch(view, isUpgrade ? { mode: 'resume_jd' } : {});
+        });
         actions.append(rerun);
       } else {
         const manual = button('去看板更新 ↗', 'boss-job-helper-ai-mini-btn');
@@ -1902,6 +1888,16 @@
     const aiBody = element('div', 'boss-job-helper-ai-body');
     aiDrawer.append(aiControls, aiBody);
 
+    // Isolate the AI diagnosis drawer (which displays resume-backed evidence) inside a closed Shadow Root
+    // so main-world BOSS page scripts cannot query or read its DOM or text content.
+    const aiDrawerHost = element('div', 'boss-job-helper-ai-drawer-host');
+    aiDrawerHost.hidden = true;
+    const aiShadow = aiDrawerHost.attachShadow({ mode: 'closed' });
+    aiShadow.adoptedStyleSheets = [sheet];
+    const aiShadowWrap = element('div', 'boss-job-helper-record-bar boss-job-helper-ai-shadow-root');
+    aiShadowWrap.append(aiDrawer);
+    aiShadow.append(aiShadowWrap);
+
     const drawer = element('div', 'boss-job-helper-record-drawer');
     drawer.id = 'boss-job-helper-record-drawer';
     drawer.hidden = true;
@@ -1923,13 +1919,13 @@
       field('面试与笔试笔记', memo, '记录岗位匹配点、笔试重点、反问问题…'), actions, annotations);
     const status = element('p', 'boss-job-helper-record-status');
     status.setAttribute('role', 'status');
-    bar.append(row, aiDrawer, drawer, status);
+    bar.append(row, aiDrawerHost, drawer, status);
 
     const view = {
       id, bar, stagePills, stageButtons, count, hasMemo,
       toggle, toggleLabel, drawer,
       aiMatch, aiBtnPulse, aiBtnIcon, aiBtnLabel, aiBtnStale, aiBtnChevron,
-      aiDrawer, aiResumeWrap, aiResumeBtn, aiResumeValue, aiResumeMenu,
+      aiDrawerHost, aiDrawer, aiResumeWrap, aiResumeBtn, aiResumeValue, aiResumeMenu,
       aiAgentWrap, aiAgentBtn, aiAgentValue, aiAgentMenu,
       aiRunBtn, aiDashboardBtn, aiBody,
       aiProgressTitle: null, aiProgressFill: null, aiPreparing: false, aiDrawerSig: '', aiButtonSig: '',
@@ -1943,8 +1939,9 @@
       setNotesDrawerOpen(view, opening);
     });
     dashboard.addEventListener('click', () => openDashboard(id, status));
-    aiMatch.addEventListener('click', () => {
-      if (aiDrawer.hidden) openAiDrawer(view, { autoRunIfUndiagnosed: true });
+    aiMatch.addEventListener('click', event => {
+      if (!event.isTrusted) return;
+      if (aiDrawer.hidden) openAiDrawer(view);
       else setAiDrawerOpen(view, false);
     });
     aiResumeBtn.addEventListener('click', () => {
@@ -1965,7 +1962,8 @@
         aiAgentBtn.setAttribute('aria-expanded', 'true');
       }
     });
-    aiRunBtn.addEventListener('click', () => {
+    aiRunBtn.addEventListener('click', event => {
+      if (!event.isTrusted) return;
       if (activeRuns.has(id)) cancelAiMatch(id);
       else startAiMatch(view);
     });
@@ -2464,10 +2462,10 @@
       document.addEventListener('click', captureCardClick, { capture: true, signal });
       document.addEventListener('mouseup', onSelection, { signal });
       document.addEventListener('pointerdown', event => {
-        if (popover && !popover.node.contains(event.target)) closePopover();
+        const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+        if (popover && !path.includes(popover.node) && !popover.node.contains(event.target)) closePopover();
         if (dossier && (!dossier.aiResumeMenu.hidden || !dossier.aiAgentMenu.hidden)) {
-          const target = event.target;
-          if (!dossier.aiResumeWrap.contains(target) && !dossier.aiAgentWrap.contains(target)) {
+          if (!path.includes(dossier.aiResumeWrap) && !path.includes(dossier.aiAgentWrap)) {
             closeAiMenus(dossier);
           }
         }
