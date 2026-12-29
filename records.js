@@ -55,6 +55,18 @@
     validating: '正在校验结构化输出',
     repairing: '正在自动修正格式',
   };
+  const STAGE_COLORS = {
+    saved: '#8A8075',
+    chatted: '#2E7D8A',
+    contacted: '#2E7D8A',
+    applied: '#4A62A8',
+    test: '#B46B09',
+    interview: '#C63F1B',
+    offer: '#2A6B45',
+    rejected: '#9E958B',
+    closed: '#9E958B',
+  };
+  const ACTIVE_STAGE_COUNT = 6;
 
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
@@ -97,16 +109,6 @@
     }
     .boss-job-helper-record-head-left { flex: 1 1 auto; }
     .boss-job-helper-record-head-actions { flex: 0 1 auto; justify-content: flex-end; margin-inline-start: auto; }
-    .boss-job-helper-stage-row {
-      display: flex; align-items: center; gap: 8px; padding: 5px 12px 7px;
-      border-top: 1px solid #EFEAE0; background: #FDFBF8;
-      border-bottom-left-radius: 9px; border-bottom-right-radius: 9px;
-      min-width: 0; width: 100%;
-    }
-    .boss-job-helper-stage-label {
-      font-size: 11.5px; font-weight: 500; color: #8A8075;
-      white-space: nowrap; flex: none; letter-spacing: 0.02em;
-    }
     .boss-job-helper-record-brand {
       display: inline-flex; align-items: center; gap: 6px;
       font-size: 12.5px; font-weight: 600; color: var(--record-ink); white-space: nowrap;
@@ -200,36 +202,146 @@
     .boss-job-helper-ai-btn-chevron {
       font-size: 11px; opacity: 0.85;
     }
-    .boss-job-helper-stage-pills {
-      display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
-      overflow-x: auto; scrollbar-width: thin;
-      background: #F1ECE3; border-radius: 7px; padding: 3px;
-    }
-    .boss-job-helper-stage-pills button {
-      flex: none; min-height: 22px; height: 22px; padding: 0 9px;
-      border: 0; border-radius: 5px; background: transparent;
-      color: var(--record-muted); font-size: 11.5px; font-weight: 500; white-space: nowrap;
-      transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
-    }
-    .boss-job-helper-stage-pills button:enabled:hover {
-      background: rgba(255, 255, 255, 0.72); color: var(--record-ink);
-    }
-    .boss-job-helper-stage-pills button[aria-checked="true"] {
-      background: var(--record-white); color: var(--record-accent); font-weight: 600;
-      box-shadow: 0 1px 2px rgba(27,25,23,0.08);
-    }
-    .boss-job-helper-stage-pills button:focus-visible {
-      outline: 2px solid var(--record-accent); outline-offset: -2px;
-    }
-    .boss-job-helper-stage-pills[aria-disabled="true"] { opacity: .55; }
-    .boss-job-helper-stage-pills[aria-disabled="true"] button { cursor: default; }
     .boss-job-helper-record-bar button:enabled:hover, .boss-job-helper-record-popover button:enabled:hover,
     .boss-job-helper-history-badge:hover { border-color: var(--record-accent); text-decoration: none; }
-    .boss-job-helper-stage-pills[aria-disabled="true"] button[aria-checked="false"]:hover { background: transparent; }
     .boss-job-helper-record-bar :is(button, input, textarea):focus-visible,
     .boss-job-helper-record-popover :is(button, input):focus-visible, .boss-job-helper-history-badge:focus-visible {
       outline: 2px solid var(--record-accent); outline-offset: 2px; }
     .boss-job-helper-record-bar :disabled, .boss-job-helper-record-popover :disabled { opacity: .55; cursor: default; }
+    .boss-job-helper-stage-capsule {
+      display: inline-flex; align-items: center; max-width: 100%; min-width: 0;
+      border-radius: 999px; border: 0 solid transparent; background: transparent; padding: 0;
+      transition: background-color 180ms ease, border-color 180ms ease, padding 180ms ease;
+    }
+    .boss-job-helper-stage-capsule.is-expanded {
+      background: #F1ECE3; border: 1px solid #E3DBD0; border-radius: 999px; padding: 2px 4px;
+    }
+    .boss-job-helper-stage-trigger-wrap {
+      display: grid; grid-template-columns: 1fr; opacity: 1;
+      transition: grid-template-columns 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+    }
+    .boss-job-helper-stage-trigger-inner {
+      min-width: 0; overflow: hidden; padding: 3px 2px; margin: -3px -2px;
+      transition: padding 180ms ease, margin 180ms ease;
+    }
+    .boss-job-helper-stage-capsule.is-expanded .boss-job-helper-stage-trigger-wrap {
+      grid-template-columns: 0fr; opacity: 0; pointer-events: none;
+    }
+    .boss-job-helper-stage-capsule.is-expanded .boss-job-helper-stage-trigger-inner {
+      padding: 0; margin: 0;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 26px; min-height: 26px; padding: 0 9px; border-radius: 999px;
+      font-size: 12px; line-height: 1; white-space: nowrap;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-untracked {
+      border: 1px dashed #D1C5B4; background: rgba(255, 255, 255, 0.72); color: #6E655B; font-weight: 500;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-untracked:enabled:hover {
+      border-color: var(--record-accent); background: #FFFFFF; color: var(--record-ink);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-tracked {
+      border: 1px solid #DFD5C6; background: #FFFFFF; color: var(--record-ink);
+      box-shadow: 0 1px 2px rgba(27, 25, 23, 0.06);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-tracked:enabled:hover {
+      border-color: var(--record-accent); box-shadow: 0 1px 3px rgba(27, 25, 23, 0.1);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger:focus-visible {
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
+    }
+    .boss-job-helper-kbd {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 16px; height: 16px; padding: 0 4px; border-radius: 4px;
+      border: 1px solid #DDD3C5; background: #F5F0E8; color: #8A8075;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px; font-weight: 600; line-height: 1; flex: none;
+    }
+    .boss-job-helper-stage-dot {
+      width: 6px; height: 6px; border-radius: 50%; flex: none;
+      background: var(--stage-color, #8A8075);
+    }
+    .boss-job-helper-stage-current {
+      font-size: 12px; font-weight: 600; color: var(--record-ink); line-height: 1;
+    }
+    .boss-job-helper-stage-dots {
+      display: inline-flex; align-items: center; gap: 2.5px; margin-left: 1px; flex: none;
+    }
+    .boss-job-helper-stage-pip {
+      width: 4px; height: 4px; border-radius: 50%; background: #E3DBD0; flex: none;
+      transition: background-color 0.14s ease, opacity 0.14s ease;
+    }
+    .boss-job-helper-stage-pip.is-filled {
+      background: var(--stage-color, #8A8075);
+    }
+    .boss-job-helper-stage-dots.is-closed .boss-job-helper-stage-pip {
+      width: 4px; height: 2px; border-radius: 1px; background: #BFB6A9; opacity: 0.72;
+    }
+    .boss-job-helper-stage-expand {
+      display: grid; grid-template-columns: 0fr; opacity: 0; pointer-events: none;
+      min-width: 0; max-width: 100%;
+      transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+    }
+    .boss-job-helper-stage-capsule.is-expanded .boss-job-helper-stage-expand {
+      grid-template-columns: 1fr; opacity: 1; pointer-events: auto;
+    }
+    .boss-job-helper-stage-expand-inner {
+      min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 2px;
+    }
+    .boss-job-helper-stage-options {
+      display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
+      overflow-x: auto; scrollbar-width: none;
+    }
+    .boss-job-helper-stage-options::-webkit-scrollbar { display: none; }
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt {
+      display: inline-flex; align-items: center; gap: 3px;
+      flex: none; min-height: 22px; height: 22px; padding: 0 7px;
+      border: 0; border-radius: 999px; background: transparent;
+      color: var(--record-muted); font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap;
+      transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt:enabled:hover {
+      border-color: transparent; background: rgba(255, 255, 255, 0.72); color: var(--record-ink);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"] {
+      background: var(--record-white); color: var(--record-accent); font-weight: 600;
+      box-shadow: 0 1px 2px rgba(27, 25, 23, 0.08);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"]:enabled:hover {
+      background: var(--record-white); color: var(--record-accent);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt:focus-visible {
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
+    }
+    .boss-job-helper-stage-key {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px; font-weight: 500; line-height: 1; color: #9A9084; opacity: 0.85;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"] .boss-job-helper-stage-key {
+      color: #D46A4D; opacity: 0.92;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-close {
+      display: inline-flex; align-items: center; justify-content: center; flex: none;
+      width: 20px; height: 20px; min-height: 20px; padding: 0; margin-left: 2px;
+      border: 0; border-radius: 999px; background: transparent; color: #8A8075;
+      font-size: 13px; line-height: 1;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-close:enabled:hover {
+      border-color: transparent; background: rgba(27, 25, 23, 0.08); color: var(--record-ink);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-close:focus-visible {
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
+    }
+    .boss-job-helper-stage-options[aria-disabled="true"] button { cursor: default; }
+    @media (prefers-reduced-motion: reduce) {
+      .boss-job-helper-stage-capsule,
+      .boss-job-helper-stage-trigger-wrap,
+      .boss-job-helper-stage-trigger-inner,
+      .boss-job-helper-stage-expand { transition: none; }
+    }
     .boss-job-helper-record-bar .boss-job-helper-record-primary, .boss-job-helper-record-popover .boss-job-helper-record-primary {
       background: var(--record-accent); border-color: var(--record-accent); color: var(--record-white); font-weight: 600; }
     .boss-job-helper-record-bar .boss-job-helper-record-primary:enabled:hover {
@@ -1836,39 +1948,195 @@
     view.aiBody.replaceChildren(...nodes);
   }
 
+  function isClosedStage(stageKey) {
+    return stageKey === 'rejected' || stageKey === 'closed';
+  }
+
+  function isEditableNode(node) {
+    if (!(node instanceof Element)) return false;
+    if (node.isContentEditable) return true;
+    return Boolean(node.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'));
+  }
+
+  function isEditableEvent(event) {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+    const target = path[0] || event.target;
+    if (isEditableNode(target)) return true;
+    if (dossier && (target === dossier.bar || path.includes(dossier.bar))) {
+      if (isEditableNode(dossier.shadow?.activeElement)) return true;
+    }
+    return false;
+  }
+
+  function syncStageTabStops(view) {
+    const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
+    const activeIndex = selected >= 0 ? selected : 0;
+    view.stageButtons.forEach((opt, index) => {
+      opt.setAttribute('aria-checked', String(selected === index));
+      opt.tabIndex = view.stageExpanded && index === activeIndex ? 0 : -1;
+    });
+  }
+
+  function focusActiveStageOption(view) {
+    const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
+    const target = view.stageButtons[selected >= 0 ? selected : 0];
+    if (target && !target.disabled) target.focus({ preventScroll: true });
+  }
+
+  function moveStageFocus(view, step) {
+    const buttons = view.stageButtons;
+    if (!buttons.length) return;
+    const focused = view.shadow?.activeElement;
+    const currentIndex = buttons.indexOf(focused);
+    let nextIndex;
+    if (currentIndex !== -1) {
+      nextIndex = (currentIndex + step + buttons.length) % buttons.length;
+    } else if (focused === view.stageClose) {
+      nextIndex = step > 0 ? 0 : buttons.length - 1;
+    } else {
+      const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
+      const base = selected >= 0 ? selected : (step > 0 ? -1 : 0);
+      nextIndex = (base + step + buttons.length) % buttons.length;
+    }
+    buttons.forEach((btn, idx) => { btn.tabIndex = idx === nextIndex ? 0 : -1; });
+    if (!buttons[nextIndex].disabled) buttons[nextIndex].focus({ preventScroll: true });
+  }
+
+  function setStageExpanded(view, expanded, options = {}) {
+    if (!view) return;
+    const next = Boolean(expanded) && Boolean(vaultReady && session?.ready && !pending.has(view.id));
+    if (view.stageExpanded === next) {
+      if (next && options.focusOption) focusActiveStageOption(view);
+      return;
+    }
+    view.stageExpanded = next;
+    view.stageCapsule.classList.toggle('is-expanded', next);
+    view.stageTrigger.setAttribute('aria-expanded', String(next));
+    view.stageTrigger.tabIndex = next ? -1 : 0;
+    view.stageExpand.setAttribute('aria-hidden', String(!next));
+    view.stageExpand.inert = !next;
+    view.stageClose.tabIndex = next ? 0 : -1;
+    syncStageTabStops(view);
+    if (next) {
+      closeAiMenus(view);
+      if (options.focusOption) focusActiveStageOption(view);
+    } else if (options.restoreFocus && view.stageTrigger.isConnected && !view.stageTrigger.disabled) {
+      view.stageTrigger.focus({ preventScroll: true });
+    }
+  }
+
+  function selectStage(view, key, options = {}) {
+    if (!view || !vaultReady || !session?.ready || pending.has(view.id)) return;
+    const currentKey = view.record?.stage || null;
+    setStageExpanded(view, false, options);
+    if (currentKey === key) return;
+    changeRecord(view.id, view.status, { createIfMissing: canCreateRecord(view), transitionStage: key }, '阶段已保存。');
+  }
+
+  function updateStageCapsule(view, record) {
+    const stageKey = record?.stage || '';
+    const stageIndex = JOB_STAGES.findIndex(({ key }) => key === stageKey);
+    const tracked = Boolean(record && stageIndex >= 0);
+    const closed = tracked && isClosedStage(stageKey);
+    const color = STAGE_COLORS[stageKey] || '#8A8075';
+
+    view.stageCapsule.classList.toggle('is-tracked', tracked);
+    view.stageTrigger.classList.toggle('is-tracked', tracked);
+    view.stageTrigger.classList.toggle('is-untracked', !tracked);
+    view.stageTrigger.style.setProperty('--stage-color', color);
+
+    view.stageUntrackedLabel.hidden = tracked;
+    view.stageKbd.hidden = tracked;
+    view.stageDot.hidden = !tracked;
+    view.stageCurrent.hidden = !tracked;
+    view.stageDots.hidden = !tracked;
+
+    if (tracked) {
+      const label = JOB_STAGES[stageIndex].label;
+      view.stageCurrent.textContent = label;
+      view.stageTrigger.title = `当前阶段：${label}（点击切换 · 快捷键 S）`;
+      view.stageTrigger.setAttribute('aria-label', `岗位阶段：${label}，点击展开切换`);
+      view.stageDots.classList.toggle('is-closed', closed);
+      view.stagePips.forEach((pip, index) => {
+        pip.classList.toggle('is-filled', !closed && index <= stageIndex);
+      });
+    } else {
+      view.stageCurrent.textContent = '';
+      view.stageTrigger.title = '追踪该岗位投递进度（点击展开 · 快捷键 S）';
+      view.stageTrigger.setAttribute('aria-label', '追踪进度，点击展开选择岗位阶段');
+      view.stageDots.classList.remove('is-closed');
+      for (const pip of view.stagePips) pip.classList.remove('is-filled');
+    }
+
+    syncStageTabStops(view);
+  }
+
   function createDossier(id) {
     const bar = element('section', 'boss-job-helper-record-bar');
     bar.setAttribute('aria-label', '新岗 · 岗位档案');
     const row = element('div', 'boss-job-helper-record-row');
-    const brand = element('span', 'boss-job-helper-record-brand', '新岗档案');
+    const brand = element('span', 'boss-job-helper-record-brand', '新岗');
     brand.title = '新岗 · 岗位档案';
-    const stagePills = element('div', 'boss-job-helper-stage-pills');
-    stagePills.setAttribute('role', 'radiogroup');
-    stagePills.setAttribute('aria-label', '岗位阶段');
-    const stageButtons = JOB_STAGES.map(({ key, label }) => {
-      const pill = button(label);
-      pill.setAttribute('role', 'radio');
-      pill.addEventListener('click', () => {
-        if (pill.getAttribute('aria-checked') === 'true') return;
-        changeRecord(id, status, { createIfMissing: canCreateRecord(view), transitionStage: key }, '阶段已保存。');
+
+    const stageCapsule = element('div', 'boss-job-helper-stage-capsule');
+    const stageTriggerWrap = element('div', 'boss-job-helper-stage-trigger-wrap');
+    const stageTriggerInner = element('div', 'boss-job-helper-stage-trigger-inner');
+    const stageTrigger = button('', 'boss-job-helper-stage-trigger is-untracked');
+    stageTrigger.setAttribute('aria-expanded', 'false');
+    stageTrigger.setAttribute('aria-controls', 'boss-job-helper-stage-track');
+    const stageUntrackedLabel = element('span', 'boss-job-helper-stage-untracked', '+ 追踪进度');
+    const stageKbd = element('kbd', 'boss-job-helper-kbd', 'S');
+    stageKbd.setAttribute('aria-hidden', 'true');
+    const stageDot = element('span', 'boss-job-helper-stage-dot');
+    stageDot.setAttribute('aria-hidden', 'true');
+    stageDot.hidden = true;
+    const stageCurrent = element('span', 'boss-job-helper-stage-current');
+    stageCurrent.hidden = true;
+    const stageDots = element('span', 'boss-job-helper-stage-dots');
+    stageDots.setAttribute('aria-hidden', 'true');
+    stageDots.hidden = true;
+    const stagePips = Array.from({ length: ACTIVE_STAGE_COUNT }, () => element('span', 'boss-job-helper-stage-pip'));
+    stageDots.append(...stagePips);
+    stageTrigger.append(stageUntrackedLabel, stageKbd, stageDot, stageCurrent, stageDots);
+    stageTriggerInner.append(stageTrigger);
+    stageTriggerWrap.append(stageTriggerInner);
+
+    const stageExpand = element('div', 'boss-job-helper-stage-expand');
+    stageExpand.id = 'boss-job-helper-stage-track';
+    stageExpand.setAttribute('aria-hidden', 'true');
+    stageExpand.inert = true;
+    const stageExpandInner = element('div', 'boss-job-helper-stage-expand-inner');
+    const stageOptions = element('div', 'boss-job-helper-stage-options');
+    stageOptions.setAttribute('role', 'radiogroup');
+    stageOptions.setAttribute('aria-label', '岗位阶段');
+    const stageButtons = JOB_STAGES.map(({ key, label }, index) => {
+      const opt = button('', 'boss-job-helper-stage-opt');
+      opt.setAttribute('role', 'radio');
+      opt.setAttribute('aria-checked', 'false');
+      opt.tabIndex = -1;
+      const keyHint = element('span', 'boss-job-helper-stage-key', String(index + 1));
+      keyHint.setAttribute('aria-hidden', 'true');
+      const optLabel = element('span', 'boss-job-helper-stage-opt-label', label);
+      opt.append(keyHint, optLabel);
+      opt.addEventListener('click', event => {
+        selectStage(view, key, { restoreFocus: event.detail === 0 });
       });
-      return pill;
+      return opt;
     });
-    stagePills.append(...stageButtons);
-    stagePills.addEventListener('keydown', event => {
-      const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
-        : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
-      if (!step || stagePills.getAttribute('aria-disabled') === 'true') return;
-      const index = stageButtons.indexOf(event.target);
-      if (index === -1) return;
-      event.preventDefault();
-      const next = stageButtons[(index + step + stageButtons.length) % stageButtons.length];
-      next.focus();
-      next.click();
-    });
+    stageOptions.append(...stageButtons);
+    const stageClose = button('×', 'boss-job-helper-stage-close');
+    stageClose.setAttribute('aria-label', '收起阶段选择');
+    stageClose.title = '收起 (Esc)';
+    stageClose.tabIndex = -1;
+    stageExpandInner.append(stageOptions, stageClose);
+    stageExpand.append(stageExpandInner);
+    stageCapsule.append(stageTriggerWrap, stageExpand);
+
     const pills = element('div', 'boss-job-helper-record-pills');
     const count = element('span', 'boss-job-helper-record-pill');
+    count.hidden = true;
     const hasMemo = element('span', 'boss-job-helper-record-pill', '有笔记');
+    hasMemo.hidden = true;
     pills.append(count, hasMemo);
 
     const aiMatch = button('', 'boss-job-helper-record-ai is-ai-idle');
@@ -1891,13 +2159,10 @@
     const dashboard = button('看板', 'boss-job-helper-record-dashboard');
     dashboard.prepend(actionIcon('M3 3h10v10H3zM6.5 3v10M9.5 3v10'));
     const headLeft = element('div', 'boss-job-helper-record-head-left');
-    headLeft.append(brand, pills);
+    headLeft.append(brand, stageCapsule, pills);
     const headActions = element('div', 'boss-job-helper-record-head-actions');
     headActions.append(toggle, dashboard, divider, aiMatch);
     row.append(headLeft, headActions);
-
-    const stageRow = element('div', 'boss-job-helper-stage-row');
-    stageRow.append(element('span', 'boss-job-helper-stage-label', '进度'), stagePills);
 
     const aiDrawer = element('div', 'boss-job-helper-ai-drawer');
     aiDrawer.id = 'boss-job-helper-ai-drawer';
@@ -1970,7 +2235,7 @@
       field('面试与笔试笔记', memo, '记录岗位匹配点、笔试重点、反问问题…'), actions, annotations);
     const status = element('p', 'boss-job-helper-record-status');
     status.setAttribute('role', 'status');
-    bar.append(row, stageRow, aiDrawer, drawer, status);
+    bar.append(row, aiDrawer, drawer, status);
 
     // Isolate the entire tracking bar + AI diagnosis drawer inside a closed Shadow Root
     // so BOSS page CSS cannot corrupt alignment/spacing and main-world scripts cannot read resume evidence.
@@ -1980,7 +2245,10 @@
     barShadow.append(bar);
 
     const view = {
-      id, bar: barHost, stagePills, stageButtons, count, hasMemo,
+      id, bar: barHost, shadow: barShadow,
+      stageCapsule, stageTrigger, stageUntrackedLabel, stageKbd, stageDot, stageCurrent, stageDots, stagePips,
+      stageExpand, stageOptions, stageButtons, stageClose, stageExpanded: false,
+      count, hasMemo,
       toggle, toggleLabel, drawer,
       aiMatch, aiBtnPulse, aiBtnIcon, aiBtnLabel, aiBtnStale, aiBtnChevron,
       aiDrawer, aiResumeWrap, aiResumeBtn, aiResumeValue, aiResumeMenu,
@@ -1990,6 +2258,25 @@
       save, exportButton, remove, annotationList, status, record: null,
       drafts: { nextStep: { control: nextStep, baseline: '' }, memo: { control: memo, baseline: '' } },
     };
+
+    stageTrigger.addEventListener('click', event => {
+      if (!vaultReady || !session?.ready || pending.has(id)) return;
+      const opening = !view.stageExpanded;
+      setStageExpanded(view, opening, {
+        focusOption: opening && event.detail === 0,
+        restoreFocus: !opening && event.detail === 0,
+      });
+    });
+    stageClose.addEventListener('click', event => {
+      setStageExpanded(view, false, { restoreFocus: event.detail === 0 });
+    });
+    barShadow.addEventListener('pointerdown', event => {
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+      if (view.stageExpanded && !path.includes(view.stageCapsule)) {
+        setStageExpanded(view, false);
+      }
+    });
+    updateStageCapsule(view, null);
 
     toggle.addEventListener('click', () => {
       const opening = drawer.hidden;
@@ -2097,9 +2384,14 @@
   function updateDossier(view, record, detailCtx) {
     updateAiMatch(view, record, detailCtx);
     const busy = pending.has(view.id);
-    const disabled = !session.ready || busy;
-    view.stagePills.setAttribute('aria-disabled', String(disabled));
-    view.aiMatch.disabled = !session.ready;
+    const disabled = !vaultReady || !session.ready || busy;
+    view.stageCapsule.classList.toggle('is-disabled', disabled);
+    view.stageOptions.setAttribute('aria-disabled', String(disabled));
+    view.stageTrigger.disabled = disabled;
+    view.stageClose.disabled = disabled;
+    for (const opt of view.stageButtons) opt.disabled = disabled;
+    if (disabled && view.stageExpanded) setStageExpanded(view, false);
+    view.aiMatch.disabled = !vaultReady || !session.ready;
     view.save.disabled = disabled;
     view.remove.disabled = view.exportButton.disabled = disabled || !record;
     for (const node of view.annotationList.querySelectorAll('button')) node.disabled = disabled;
@@ -2107,13 +2399,11 @@
     if (view.record === record) return;
     const oldAnnotations = view.record?.annotations;
     view.record = record;
-    const selected = JOB_STAGES.findIndex(({ key }) => key === record?.stage);
-    view.stageButtons.forEach((pill, index) => {
-      pill.setAttribute('aria-checked', String(selected === index));
-      pill.tabIndex = index === Math.max(0, selected) ? 0 : -1;
-    });
-    view.count.hidden = view.remove.hidden = !record;
-    view.count.textContent = record ? `批注 ${record.annotations.length}` : '';
+    updateStageCapsule(view, record);
+    const annCount = record?.annotations?.length || 0;
+    view.remove.hidden = !record;
+    view.count.hidden = annCount === 0;
+    view.count.textContent = annCount ? `批注 ${annCount}` : '';
     view.hasMemo.hidden = !record?.memo;
     for (const [key, draft] of Object.entries(view.drafts)) {
       const dirty = draft.control.value !== draft.baseline;
@@ -2527,20 +2817,57 @@
             closeAiMenus(dossier);
           }
         }
+        if (dossier?.stageExpanded && !path.includes(dossier.stageCapsule) && !path.includes(dossier.bar)) {
+          setStageExpanded(dossier, false);
+        }
       }, { capture: true, signal });
       document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape') return;
-        if (dossier && !dossier.aiResumeMenu.hidden) {
-          closeAiMenus(dossier);
-          dossier.aiResumeBtn.focus();
+        if (event.key === 'Escape') {
+          if (dossier && !dossier.aiResumeMenu.hidden) {
+            closeAiMenus(dossier);
+            dossier.aiResumeBtn.focus();
+            return;
+          }
+          if (dossier && !dossier.aiAgentMenu.hidden) {
+            closeAiMenus(dossier);
+            dossier.aiAgentBtn.focus();
+            return;
+          }
+          if (popover) {
+            closePopover();
+            return;
+          }
+          if (dossier?.stageExpanded) {
+            event.preventDefault();
+            setStageExpanded(dossier, false, { restoreFocus: true });
+          }
           return;
         }
-        if (dossier && !dossier.aiAgentMenu.hidden) {
-          closeAiMenus(dossier);
-          dossier.aiAgentBtn.focus();
+        if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+        if (isEditableEvent(event)) return;
+        if (!dossier || !dossier.bar.isConnected || !vaultReady || !session?.ready || pending.has(dossier.id)) return;
+        if (event.key === 's' || event.key === 'S') {
+          if (popover) return;
+          event.preventDefault();
+          if (dossier.stageExpanded) {
+            setStageExpanded(dossier, false, { restoreFocus: true });
+          } else {
+            setStageExpanded(dossier, true, { focusOption: true });
+          }
           return;
         }
-        closePopover();
+        if (!dossier.stageExpanded) return;
+        if (event.key.length === 1 && event.key >= '1' && event.key <= '7') {
+          const stage = JOB_STAGES[Number(event.key) - 1];
+          if (!stage) return;
+          event.preventDefault();
+          selectStage(dossier, stage.key, { restoreFocus: true });
+          return;
+        }
+        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+          event.preventDefault();
+          moveStageFocus(dossier, event.key === 'ArrowRight' ? 1 : -1);
+        }
       }, { signal });
       window.addEventListener('resize', () => { if (popover) positionPopover(popover); }, { signal });
       document.addEventListener('scroll', () => { if (popover && !popover.editing) closePopover(); }, { capture: true, signal });
