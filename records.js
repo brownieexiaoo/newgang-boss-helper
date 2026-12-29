@@ -208,127 +208,139 @@
     .boss-job-helper-record-popover :is(button, input):focus-visible, .boss-job-helper-history-badge:focus-visible {
       outline: 2px solid var(--record-accent); outline-offset: 2px; }
     .boss-job-helper-record-bar :disabled, .boss-job-helper-record-popover :disabled { opacity: .55; cursor: default; }
-    .boss-job-helper-stage-stepper {
-      display: inline-flex; align-items: center; flex-wrap: wrap; max-width: 100%; min-width: 0;
+    .boss-job-helper-stage-capsule {
+      display: inline-flex; align-items: center; max-width: 100%; min-width: 0;
+      border-radius: 999px; border: 0 solid transparent; background: transparent; padding: 0;
+      transition: background-color 180ms ease, border-color 180ms ease, padding 180ms ease;
     }
-    .boss-job-helper-record-bar .boss-job-helper-stage-archive-btn {
-      display: inline-flex; align-items: center; gap: 4px;
-      height: 26px; min-height: 26px; padding: 0 10px; border-radius: 999px;
-      border: 1px dashed #D1C5B4; background: rgba(255, 255, 255, 0.72);
-      color: var(--record-muted); font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
-      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    .boss-job-helper-stage-capsule.is-expanded {
+      background: #F1ECE3; border: 1px solid #E3DBD0; border-radius: 999px; padding: 2px 4px;
     }
-    .boss-job-helper-record-bar .boss-job-helper-stage-archive-btn:enabled:hover {
-      border-color: var(--record-accent); background: var(--record-white); color: var(--record-ink);
+    .boss-job-helper-stage-trigger-wrap {
+      display: grid; grid-template-columns: 1fr; opacity: 1;
+      transition: grid-template-columns 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
     }
-    .boss-job-helper-stage-track-bar {
-      display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 7px;
-      max-width: 100%; min-width: 0; min-height: 26px; padding: 2px 10px 2px 6px;
-      border-radius: 14px; border: 1px solid #DFD5C6; background: var(--record-white);
-      box-shadow: 0 1px 2px rgba(27, 25, 23, 0.05);
+    .boss-job-helper-stage-trigger-inner {
+      min-width: 0; overflow: hidden; padding: 3px 2px; margin: -3px -2px;
+      transition: padding 180ms ease, margin 180ms ease;
     }
-    .boss-job-helper-stage-track-bar.has-next { padding-right: 3px; }
-    .boss-job-helper-step-track {
-      display: inline-flex; align-items: center; flex: none; max-width: 100%;
+    .boss-job-helper-stage-capsule.is-expanded .boss-job-helper-stage-trigger-wrap {
+      grid-template-columns: 0fr; opacity: 0; pointer-events: none;
     }
-    .boss-job-helper-step-line {
-      width: 14px; height: 1.5px; margin: 0 -6px; flex: none; pointer-events: none;
-      background: #DDD5C7; border-radius: 1px; z-index: 0;
-      transition: background-color 0.16s ease, opacity 0.16s ease;
+    .boss-job-helper-stage-capsule.is-expanded .boss-job-helper-stage-trigger-inner {
+      padding: 0; margin: 0;
     }
-    .boss-job-helper-step-line.is-filled {
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 26px; min-height: 26px; padding: 0 9px; border-radius: 999px;
+      font-size: 12px; line-height: 1; white-space: nowrap;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-untracked {
+      border: 1px dashed #D1C5B4; background: rgba(255, 255, 255, 0.72); color: #6E655B; font-weight: 500;
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-untracked:enabled:hover {
+      border-color: var(--record-accent); background: #FFFFFF; color: var(--record-ink);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-tracked {
+      border: 1px solid #DFD5C6; background: #FFFFFF; color: var(--record-ink);
+      box-shadow: 0 1px 2px rgba(27, 25, 23, 0.06);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-tracked:enabled:hover {
+      border-color: var(--record-accent); box-shadow: 0 1px 3px rgba(27, 25, 23, 0.1);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-stage-trigger:focus-visible {
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
+    }
+    .boss-job-helper-kbd {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 16px; height: 16px; padding: 0 4px; border-radius: 4px;
+      border: 1px solid #DDD3C5; background: #F5F0E8; color: #8A8075;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px; font-weight: 600; line-height: 1; flex: none;
+    }
+    .boss-job-helper-stage-dot {
+      width: 6px; height: 6px; border-radius: 50%; flex: none;
       background: var(--stage-color, #8A8075);
     }
-    .boss-job-helper-step-track.is-closed-stage .boss-job-helper-step-line {
-      background: #E4DDD2; opacity: 0.6;
+    .boss-job-helper-stage-current {
+      font-size: 12px; font-weight: 600; color: var(--record-ink); line-height: 1;
     }
-    .boss-job-helper-step-sep {
-      width: 1px; height: 11px; margin: 0 3px 0 4px; flex: none; pointer-events: none;
-      background: #DDD5C7;
+    .boss-job-helper-stage-dots {
+      display: inline-flex; align-items: center; gap: 2.5px; margin-left: 1px; flex: none;
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-node {
-      position: relative; display: inline-flex; align-items: center; justify-content: center;
-      flex: none; width: 18px; min-width: 18px; height: 22px; min-height: 22px;
-      padding: 0; border: 0; border-radius: 6px; background: transparent; z-index: 1;
+    .boss-job-helper-stage-pip {
+      width: 4px; height: 4px; border-radius: 50%; background: #E3DBD0; flex: none;
+      transition: background-color 0.14s ease, opacity 0.14s ease;
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-node:enabled:hover {
-      border-color: transparent; background: transparent; z-index: 3;
+    .boss-job-helper-stage-pip.is-filled {
+      background: var(--stage-color, #8A8075);
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-node:focus-visible {
-      outline: 2px solid var(--record-accent); outline-offset: -1px; z-index: 3;
+    .boss-job-helper-stage-dots.is-closed .boss-job-helper-stage-pip {
+      width: 4px; height: 2px; border-radius: 1px; background: #BFB6A9; opacity: 0.72;
     }
-    .boss-job-helper-step-dot {
-      width: 6px; height: 6px; border-radius: 50%; flex: none;
-      background: var(--record-white); border: 1.5px solid #C9BFB0;
-      transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+    .boss-job-helper-stage-expand {
+      display: grid; grid-template-columns: 0fr; opacity: 0; pointer-events: none;
+      min-width: 0; max-width: 100%;
+      transition: grid-template-columns 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
     }
-    .boss-job-helper-step-node.is-completed .boss-job-helper-step-dot {
-      background: var(--stage-color, #8A8075); border-color: var(--stage-color, #8A8075);
+    .boss-job-helper-stage-capsule.is-expanded .boss-job-helper-stage-expand {
+      grid-template-columns: 1fr; opacity: 1; pointer-events: auto;
     }
-    .boss-job-helper-step-node.is-active .boss-job-helper-step-dot {
-      width: 8px; height: 8px; border: 0; background: var(--stage-color, #8A8075);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--stage-color, #8A8075) 22%, transparent);
+    .boss-job-helper-stage-expand-inner {
+      min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 2px;
     }
-    .boss-job-helper-step-node.is-closed-node.is-active .boss-job-helper-step-dot {
-      background: #7E756B;
-      box-shadow: 0 0 0 3px rgba(126, 117, 107, 0.22);
+    .boss-job-helper-stage-options {
+      display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
+      overflow-x: auto; scrollbar-width: none;
     }
-    .boss-job-helper-step-track.is-closed-stage .boss-job-helper-step-node:not(.is-closed-node) .boss-job-helper-step-dot {
-      border-color: #DCD4C8; background: var(--record-paper); opacity: 0.58;
+    .boss-job-helper-stage-options::-webkit-scrollbar { display: none; }
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt {
+      display: inline-flex; align-items: center; gap: 3px;
+      flex: none; min-height: 22px; height: 22px; padding: 0 7px;
+      border: 0; border-radius: 999px; background: transparent;
+      color: var(--record-muted); font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap;
+      transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-node.is-upcoming:enabled:hover .boss-job-helper-step-dot {
-      opacity: 1; border-color: var(--node-color, var(--record-ink));
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt:enabled:hover {
+      border-color: transparent; background: rgba(255, 255, 255, 0.72); color: var(--record-ink);
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-node:not(.is-active):enabled:hover .boss-job-helper-step-dot {
-      transform: scale(1.2);
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"] {
+      background: var(--record-white); color: var(--record-accent); font-weight: 600;
+      box-shadow: 0 1px 2px rgba(27, 25, 23, 0.08);
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-node::after {
-      content: attr(data-label);
-      position: absolute; left: 50%; bottom: calc(100% + 4px);
-      transform: translate(-50%, 2px);
-      padding: 2px 7px; border-radius: 5px;
-      background: #1B1917; color: #FAF7F2;
-      font-size: 11px; font-weight: 500; line-height: 1.35; white-space: nowrap;
-      pointer-events: none; opacity: 0; visibility: hidden; z-index: 20;
-      box-shadow: 0 2px 8px rgba(27, 25, 23, 0.18);
-      transition: opacity 0.1s ease, transform 0.1s ease, visibility 0.1s ease;
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"]:enabled:hover {
+      background: var(--record-white); color: var(--record-accent);
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-node:hover::after,
-    .boss-job-helper-record-bar .boss-job-helper-step-node:focus-visible::after {
-      opacity: 1; visibility: visible; transform: translate(-50%, 0);
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt:focus-visible {
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
     }
-    .boss-job-helper-step-label {
-      font-size: 12px; font-weight: 600; color: var(--record-ink); line-height: 1; white-space: nowrap;
+    .boss-job-helper-stage-key {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px; font-weight: 500; line-height: 1; color: #9A9084; opacity: 0.85;
     }
-    .boss-job-helper-stage-track-bar.is-closed-stage .boss-job-helper-step-label {
-      color: #7E756B;
+    .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"] .boss-job-helper-stage-key {
+      color: #D46A4D; opacity: 0.92;
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-next {
+    .boss-job-helper-record-bar .boss-job-helper-stage-close {
       display: inline-flex; align-items: center; justify-content: center; flex: none;
-      height: 20px; min-height: 20px; padding: 0 8px;
-      border: 0; border-radius: 999px; background: #F3EEE5; color: var(--record-ink);
-      font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap;
-      transition: background-color 0.14s ease, color 0.14s ease;
+      width: 20px; height: 20px; min-height: 20px; padding: 0; margin-left: 2px;
+      border: 0; border-radius: 999px; background: transparent; color: #8A8075;
+      font-size: 13px; line-height: 1;
+      transition: background-color 0.12s ease, color 0.12s ease;
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-next:enabled:hover {
-      border-color: transparent; background: #FDEEE9; color: var(--record-accent);
+    .boss-job-helper-record-bar .boss-job-helper-stage-close:enabled:hover {
+      border-color: transparent; background: rgba(27, 25, 23, 0.08); color: var(--record-ink);
     }
-    .boss-job-helper-record-bar .boss-job-helper-step-next:focus-visible {
-      outline: 2px solid var(--record-accent); outline-offset: 1px;
+    .boss-job-helper-record-bar .boss-job-helper-stage-close:focus-visible {
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
     }
-    .boss-job-helper-stage-stepper.is-disabled .boss-job-helper-step-line,
-    .boss-job-helper-stage-stepper.is-disabled .boss-job-helper-step-label { opacity: 0.6; }
-    .boss-job-helper-step-track[aria-disabled="true"] button { cursor: default; }
+    .boss-job-helper-stage-options[aria-disabled="true"] button { cursor: default; }
     @media (prefers-reduced-motion: reduce) {
-      .boss-job-helper-record-bar .boss-job-helper-stage-archive-btn,
-      .boss-job-helper-step-line,
-      .boss-job-helper-step-dot,
-      .boss-job-helper-record-bar .boss-job-helper-step-node::after,
-      .boss-job-helper-record-bar .boss-job-helper-step-next { transition: none; }
-      .boss-job-helper-record-bar .boss-job-helper-step-node:not(.is-active):enabled:hover .boss-job-helper-step-dot { transform: none; }
-      .boss-job-helper-record-bar .boss-job-helper-step-node::after,
-      .boss-job-helper-record-bar .boss-job-helper-step-node:hover::after,
-      .boss-job-helper-record-bar .boss-job-helper-step-node:focus-visible::after { transform: translateX(-50%); }
+      .boss-job-helper-stage-capsule,
+      .boss-job-helper-stage-trigger-wrap,
+      .boss-job-helper-stage-trigger-inner,
+      .boss-job-helper-stage-expand { transition: none; }
     }
     .boss-job-helper-record-bar .boss-job-helper-record-primary, .boss-job-helper-record-popover .boss-job-helper-record-primary {
       background: var(--record-accent); border-color: var(--record-accent); color: var(--record-white); font-weight: 600; }
@@ -1940,21 +1952,35 @@
     return stageKey === 'rejected' || stageKey === 'closed';
   }
 
+  function isEditableNode(node) {
+    if (!(node instanceof Element)) return false;
+    if (node.isContentEditable) return true;
+    return Boolean(node.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'));
+  }
+
+  function isEditableEvent(event) {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+    const target = path[0] || event.target;
+    if (isEditableNode(target)) return true;
+    if (dossier && (target === dossier.bar || path.includes(dossier.bar))) {
+      if (isEditableNode(dossier.shadow?.activeElement)) return true;
+    }
+    return false;
+  }
+
   function syncStageTabStops(view) {
     const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
     const activeIndex = selected >= 0 ? selected : 0;
-    view.stageButtons.forEach((node, index) => {
-      node.setAttribute('aria-checked', String(selected === index));
-      node.tabIndex = index === activeIndex ? 0 : -1;
+    view.stageButtons.forEach((opt, index) => {
+      opt.setAttribute('aria-checked', String(selected === index));
+      opt.tabIndex = view.stageExpanded && index === activeIndex ? 0 : -1;
     });
   }
 
-  function focusStageNode(view, index) {
-    const buttons = view.stageButtons;
-    const target = buttons[index];
-    if (!target) return;
-    buttons.forEach((btn, idx) => { btn.tabIndex = idx === index ? 0 : -1; });
-    if (!target.disabled) {
+  function focusActiveStageOption(view) {
+    const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
+    const target = view.stageButtons[selected >= 0 ? selected : 0];
+    if (target && !target.disabled) {
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
@@ -1965,78 +1991,87 @@
     if (!buttons.length) return;
     const focused = view.shadow?.activeElement;
     const currentIndex = buttons.indexOf(focused);
-    const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
-    const base = currentIndex !== -1 ? currentIndex : (selected >= 0 ? selected : 0);
-    const nextIndex = (base + step + buttons.length) % buttons.length;
-    focusStageNode(view, nextIndex);
+    let nextIndex;
+    if (currentIndex !== -1) {
+      nextIndex = (currentIndex + step + buttons.length) % buttons.length;
+    } else if (focused === view.stageClose) {
+      nextIndex = step > 0 ? 0 : buttons.length - 1;
+    } else {
+      const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
+      const base = selected >= 0 ? selected : (step > 0 ? -1 : 0);
+      nextIndex = (base + step + buttons.length) % buttons.length;
+    }
+    buttons.forEach((btn, idx) => { btn.tabIndex = idx === nextIndex ? 0 : -1; });
+    if (!buttons[nextIndex].disabled) {
+      buttons[nextIndex].focus({ preventScroll: true });
+      buttons[nextIndex].scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
-  function selectStage(view, key) {
+  function setStageExpanded(view, expanded, options = {}) {
+    if (!view) return;
+    const next = Boolean(expanded) && Boolean(vaultReady && session?.ready && !pending.has(view.id));
+    if (view.stageExpanded === next) {
+      if (next && options.focusOption) focusActiveStageOption(view);
+      return;
+    }
+    view.stageExpanded = next;
+    view.stageCapsule.classList.toggle('is-expanded', next);
+    view.stageTrigger.setAttribute('aria-expanded', String(next));
+    view.stageTrigger.tabIndex = next ? -1 : 0;
+    view.stageExpand.setAttribute('aria-hidden', String(!next));
+    view.stageExpand.inert = !next;
+    view.stageClose.tabIndex = next ? 0 : -1;
+    syncStageTabStops(view);
+    if (next) {
+      closeAiMenus(view);
+      if (options.focusOption) focusActiveStageOption(view);
+    } else if (options.restoreFocus && view.stageTrigger.isConnected && !view.stageTrigger.disabled) {
+      view.stageTrigger.focus({ preventScroll: true });
+    }
+  }
+
+  function selectStage(view, key, options = {}) {
     if (!view || !vaultReady || !session?.ready || pending.has(view.id)) return;
-    if (view.record?.stage === key) return;
+    const currentKey = view.record?.stage || null;
+    setStageExpanded(view, false, options);
+    if (currentKey === key) return;
     changeRecord(view.id, view.status, { createIfMissing: canCreateRecord(view), transitionStage: key }, '阶段已保存。');
   }
 
-  function updateStageStepper(view, record) {
+  function updateStageCapsule(view, record) {
     const stageKey = record?.stage || '';
     const stageIndex = JOB_STAGES.findIndex(({ key }) => key === stageKey);
     const tracked = Boolean(record && stageIndex >= 0);
     const closed = tracked && isClosedStage(stageKey);
-    const stageColor = closed ? '#7E756B' : (STAGE_COLORS[stageKey] || '#8A8075');
+    const color = STAGE_COLORS[stageKey] || '#8A8075';
 
-    view.stageStepper.classList.toggle('is-tracked', tracked);
-    view.stageArchiveBtn.hidden = tracked;
-    view.stageTrackBar.hidden = !tracked;
+    view.stageCapsule.classList.toggle('is-tracked', tracked);
+    view.stageTrigger.classList.toggle('is-tracked', tracked);
+    view.stageTrigger.classList.toggle('is-untracked', !tracked);
+    view.stageTrigger.style.setProperty('--stage-color', color);
 
-    if (!tracked) {
-      view.stageTrackBar.classList.remove('has-next', 'is-closed-stage');
-      view.stageTrack.classList.remove('is-closed-stage');
-      view.stageStepLabel.textContent = '';
-      view.stageNextBtn.hidden = true;
-      view.stageNextBtn.textContent = '';
-      view.stageNextBtn.title = '';
-      view.stageNextBtn.removeAttribute('aria-label');
-      for (const line of view.stageLines) line.classList.remove('is-filled');
-      for (const node of view.stageButtons) {
-        node.classList.remove('is-active', 'is-completed', 'is-upcoming');
-      }
-      syncStageTabStops(view);
-      return;
-    }
+    view.stageUntrackedLabel.hidden = tracked;
+    view.stageKbd.hidden = tracked;
+    view.stageDot.hidden = !tracked;
+    view.stageCurrent.hidden = !tracked;
+    view.stageDots.hidden = !tracked;
 
-    const activeLabel = JOB_STAGES[stageIndex].label;
-    const canAdvance = !closed && stageIndex < ACTIVE_STAGE_COUNT - 1;
-
-    view.stageTrackBar.style.setProperty('--stage-color', stageColor);
-    view.stageTrackBar.classList.toggle('is-closed-stage', closed);
-    view.stageTrackBar.classList.toggle('has-next', canAdvance);
-    view.stageTrack.classList.toggle('is-closed-stage', closed);
-
-    view.stageLines.forEach((line, index) => {
-      line.classList.toggle('is-filled', !closed && index < stageIndex);
-    });
-
-    view.stageButtons.forEach((node, index) => {
-      const isActive = index === stageIndex;
-      const isCompleted = !closed && index < stageIndex && index < ACTIVE_STAGE_COUNT;
-      node.classList.toggle('is-active', isActive);
-      node.classList.toggle('is-completed', isCompleted);
-      node.classList.toggle('is-upcoming', !isActive && !isCompleted);
-    });
-
-    view.stageStepLabel.textContent = activeLabel;
-
-    if (canAdvance) {
-      const nextStage = JOB_STAGES[stageIndex + 1];
-      view.stageNextBtn.hidden = false;
-      view.stageNextBtn.textContent = `→ ${nextStage.label}`;
-      view.stageNextBtn.title = `推进至「${nextStage.label}」`;
-      view.stageNextBtn.setAttribute('aria-label', `推进到下一阶段：${nextStage.label}`);
+    if (tracked) {
+      const label = JOB_STAGES[stageIndex].label;
+      view.stageCurrent.textContent = label;
+      view.stageTrigger.title = `当前阶段：${label}（点击切换 · 快捷键 S）`;
+      view.stageTrigger.setAttribute('aria-label', `岗位阶段：${label}，点击展开切换`);
+      view.stageDots.classList.toggle('is-closed', closed);
+      view.stagePips.forEach((pip, index) => {
+        pip.classList.toggle('is-filled', !closed && index <= stageIndex);
+      });
     } else {
-      view.stageNextBtn.hidden = true;
-      view.stageNextBtn.textContent = '';
-      view.stageNextBtn.title = '';
-      view.stageNextBtn.removeAttribute('aria-label');
+      view.stageCurrent.textContent = '';
+      view.stageTrigger.title = '追踪该岗位投递进度（点击展开 · 快捷键 S）';
+      view.stageTrigger.setAttribute('aria-label', '追踪进度，点击展开选择岗位阶段');
+      view.stageDots.classList.remove('is-closed');
+      for (const pip of view.stagePips) pip.classList.remove('is-filled');
     }
 
     syncStageTabStops(view);
@@ -2049,56 +2084,60 @@
     const brand = element('span', 'boss-job-helper-record-brand', '新岗');
     brand.title = '新岗 · 岗位档案';
 
-    const stageStepper = element('div', 'boss-job-helper-stage-stepper');
-    const stageArchiveBtn = button('+ 收入档案', 'boss-job-helper-stage-archive-btn');
-    stageArchiveBtn.title = '收入新岗档案，默认标记为「待投递」';
-    stageArchiveBtn.setAttribute('aria-label', '收入档案，默认标记为待投递');
+    const stageCapsule = element('div', 'boss-job-helper-stage-capsule');
+    const stageTriggerWrap = element('div', 'boss-job-helper-stage-trigger-wrap');
+    const stageTriggerInner = element('div', 'boss-job-helper-stage-trigger-inner');
+    const stageTrigger = button('', 'boss-job-helper-stage-trigger is-untracked');
+    stageTrigger.setAttribute('aria-expanded', 'false');
+    stageTrigger.setAttribute('aria-controls', 'boss-job-helper-stage-track');
+    const stageUntrackedLabel = element('span', 'boss-job-helper-stage-untracked', '+ 追踪进度');
+    const stageKbd = element('kbd', 'boss-job-helper-kbd', 'S');
+    stageKbd.setAttribute('aria-hidden', 'true');
+    const stageDot = element('span', 'boss-job-helper-stage-dot');
+    stageDot.setAttribute('aria-hidden', 'true');
+    stageDot.hidden = true;
+    const stageCurrent = element('span', 'boss-job-helper-stage-current');
+    stageCurrent.hidden = true;
+    const stageDots = element('span', 'boss-job-helper-stage-dots');
+    stageDots.setAttribute('aria-hidden', 'true');
+    stageDots.hidden = true;
+    const stagePips = Array.from({ length: ACTIVE_STAGE_COUNT }, () => element('span', 'boss-job-helper-stage-pip'));
+    stageDots.append(...stagePips);
+    stageTrigger.append(stageUntrackedLabel, stageKbd, stageDot, stageCurrent, stageDots);
+    stageTriggerInner.append(stageTrigger);
+    stageTriggerWrap.append(stageTriggerInner);
 
-    const stageTrackBar = element('div', 'boss-job-helper-stage-track-bar');
-    stageTrackBar.hidden = true;
-
-    const stageTrack = element('div', 'boss-job-helper-step-track');
-    stageTrack.setAttribute('role', 'radiogroup');
-    stageTrack.setAttribute('aria-label', '岗位阶段');
-
-    const stageButtons = [];
-    const stageLines = [];
-    JOB_STAGES.forEach(({ key, label }, index) => {
-      if (index > 0 && index < ACTIVE_STAGE_COUNT) {
-        const line = element('span', 'boss-job-helper-step-line');
-        line.setAttribute('aria-hidden', 'true');
-        stageLines.push(line);
-        stageTrack.append(line);
-      } else if (index === ACTIVE_STAGE_COUNT) {
-        const sep = element('span', 'boss-job-helper-step-sep');
-        sep.setAttribute('aria-hidden', 'true');
-        stageTrack.append(sep);
-      }
-      const isClosedNode = isClosedStage(key);
-      const node = button('', `boss-job-helper-step-node${isClosedNode ? ' is-closed-node' : ''}`);
-      node.setAttribute('role', 'radio');
-      node.setAttribute('aria-checked', 'false');
-      node.setAttribute('aria-label', label);
-      node.setAttribute('data-label', label);
-      node.tabIndex = -1;
-      node.style.setProperty('--node-color', isClosedNode ? '#7E756B' : (STAGE_COLORS[key] || '#8A8075'));
-      const dot = element('span', 'boss-job-helper-step-dot');
-      dot.setAttribute('aria-hidden', 'true');
-      node.append(dot);
-      node.addEventListener('click', event => {
+    const stageExpand = element('div', 'boss-job-helper-stage-expand');
+    stageExpand.id = 'boss-job-helper-stage-track';
+    stageExpand.setAttribute('aria-hidden', 'true');
+    stageExpand.inert = true;
+    const stageExpandInner = element('div', 'boss-job-helper-stage-expand-inner');
+    const stageOptions = element('div', 'boss-job-helper-stage-options');
+    stageOptions.setAttribute('role', 'radiogroup');
+    stageOptions.setAttribute('aria-label', '岗位阶段');
+    const stageButtons = JOB_STAGES.map(({ key, label }, index) => {
+      const opt = button('', 'boss-job-helper-stage-opt');
+      opt.setAttribute('role', 'radio');
+      opt.setAttribute('aria-checked', 'false');
+      opt.tabIndex = -1;
+      const keyHint = element('span', 'boss-job-helper-stage-key', String(index + 1));
+      keyHint.setAttribute('aria-hidden', 'true');
+      const optLabel = element('span', 'boss-job-helper-stage-opt-label', label);
+      opt.append(keyHint, optLabel);
+      opt.addEventListener('click', event => {
         if (!event.isTrusted) return;
-        selectStage(view, key);
+        selectStage(view, key, { restoreFocus: event.detail === 0 });
       });
-      stageButtons.push(node);
-      stageTrack.append(node);
+      return opt;
     });
-
-    const stageStepLabel = element('span', 'boss-job-helper-step-label');
-    const stageNextBtn = button('', 'boss-job-helper-step-next');
-    stageNextBtn.hidden = true;
-
-    stageTrackBar.append(stageTrack, stageStepLabel, stageNextBtn);
-    stageStepper.append(stageArchiveBtn, stageTrackBar);
+    stageOptions.append(...stageButtons);
+    const stageClose = button('×', 'boss-job-helper-stage-close');
+    stageClose.setAttribute('aria-label', '收起阶段选择');
+    stageClose.title = '收起 (Esc)';
+    stageClose.tabIndex = -1;
+    stageExpandInner.append(stageOptions, stageClose);
+    stageExpand.append(stageExpandInner);
+    stageCapsule.append(stageTriggerWrap, stageExpand);
 
     const pills = element('div', 'boss-job-helper-record-pills');
     const count = element('span', 'boss-job-helper-record-pill');
@@ -2127,7 +2166,7 @@
     const dashboard = button('看板', 'boss-job-helper-record-dashboard');
     dashboard.prepend(actionIcon('M3 3h10v10H3zM6.5 3v10M9.5 3v10'));
     const headLeft = element('div', 'boss-job-helper-record-head-left');
-    headLeft.append(brand, stageStepper, pills);
+    headLeft.append(brand, stageCapsule, pills);
     const headActions = element('div', 'boss-job-helper-record-head-actions');
     headActions.append(toggle, dashboard, divider, aiMatch);
     row.append(headLeft, headActions);
@@ -2214,7 +2253,8 @@
 
     const view = {
       id, bar: barHost, shadow: barShadow,
-      stageStepper, stageArchiveBtn, stageTrackBar, stageTrack, stageLines, stageButtons, stageStepLabel, stageNextBtn,
+      stageCapsule, stageTrigger, stageUntrackedLabel, stageKbd, stageDot, stageCurrent, stageDots, stagePips,
+      stageExpand, stageOptions, stageButtons, stageClose, stageExpanded: false,
       count, hasMemo,
       toggle, toggleLabel, drawer,
       aiMatch, aiBtnPulse, aiBtnIcon, aiBtnLabel, aiBtnStale, aiBtnChevron,
@@ -2226,34 +2266,25 @@
       drafts: { nextStep: { control: nextStep, baseline: '' }, memo: { control: memo, baseline: '' } },
     };
 
-    stageArchiveBtn.addEventListener('click', event => {
+    stageTrigger.addEventListener('click', event => {
       if (!event.isTrusted) return;
-      if (!vaultReady || !session?.ready || pending.has(view.id)) return;
-      changeRecord(view.id, view.status, {
-        createIfMissing: canCreateRecord(view),
-        transitionStage: JOB_STAGES[0].key,
-      }, '已收入档案。');
+      if (!vaultReady || !session?.ready || pending.has(id)) return;
+      const opening = !view.stageExpanded;
+      setStageExpanded(view, opening, {
+        focusOption: opening && event.detail === 0,
+        restoreFocus: !opening && event.detail === 0,
+      });
     });
-    stageNextBtn.addEventListener('click', event => {
-      if (!event.isTrusted) return;
-      const currentIndex = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
-      if (currentIndex < 0 || currentIndex >= ACTIVE_STAGE_COUNT - 1) return;
-      const nextStage = JOB_STAGES[currentIndex + 1];
-      if (nextStage) selectStage(view, nextStage.key);
+    stageClose.addEventListener('click', event => {
+      setStageExpanded(view, false, { restoreFocus: event.detail === 0 });
     });
-    stageTrack.addEventListener('keydown', event => {
-      if (!event.isTrusted) return;
-      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-      if (!vaultReady || !session?.ready || pending.has(view.id)) return;
-      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-        event.preventDefault();
-        moveStageFocus(view, event.key === 'ArrowRight' ? 1 : -1);
-      } else if (event.key === 'Home' || event.key === 'End') {
-        event.preventDefault();
-        focusStageNode(view, event.key === 'Home' ? 0 : view.stageButtons.length - 1);
+    barShadow.addEventListener('pointerdown', event => {
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+      if (view.stageExpanded && !path.includes(view.stageCapsule)) {
+        setStageExpanded(view, false);
       }
     });
-    updateStageStepper(view, null);
+    updateStageCapsule(view, null);
 
     toggle.addEventListener('click', () => {
       const opening = drawer.hidden;
@@ -2362,11 +2393,12 @@
     updateAiMatch(view, record, detailCtx);
     const busy = pending.has(view.id);
     const disabled = !vaultReady || !session.ready || busy;
-    view.stageStepper.classList.toggle('is-disabled', disabled);
-    view.stageTrack.setAttribute('aria-disabled', String(disabled));
-    view.stageArchiveBtn.disabled = disabled;
-    view.stageNextBtn.disabled = disabled;
+    view.stageCapsule.classList.toggle('is-disabled', disabled);
+    view.stageOptions.setAttribute('aria-disabled', String(disabled));
+    view.stageTrigger.disabled = disabled;
+    view.stageClose.disabled = disabled;
     for (const opt of view.stageButtons) opt.disabled = disabled;
+    if (disabled && view.stageExpanded) setStageExpanded(view, false);
     view.aiMatch.disabled = !vaultReady || !session.ready;
     view.save.disabled = disabled;
     view.remove.disabled = view.exportButton.disabled = disabled || !record;
@@ -2375,7 +2407,7 @@
     if (view.record === record) return;
     const oldAnnotations = view.record?.annotations;
     view.record = record;
-    updateStageStepper(view, record);
+    updateStageCapsule(view, record);
     const annCount = record?.annotations?.length || 0;
     view.remove.hidden = !record;
     view.count.hidden = annCount === 0;
@@ -2793,20 +2825,58 @@
             closeAiMenus(dossier);
           }
         }
+        if (dossier?.stageExpanded && !path.includes(dossier.stageCapsule) && !path.includes(dossier.bar)) {
+          setStageExpanded(dossier, false);
+        }
       }, { capture: true, signal });
       document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape') return;
-        if (dossier && !dossier.aiResumeMenu.hidden) {
-          closeAiMenus(dossier);
-          dossier.aiResumeBtn.focus();
+        if (event.key === 'Escape') {
+          if (dossier && !dossier.aiResumeMenu.hidden) {
+            closeAiMenus(dossier);
+            dossier.aiResumeBtn.focus();
+            return;
+          }
+          if (dossier && !dossier.aiAgentMenu.hidden) {
+            closeAiMenus(dossier);
+            dossier.aiAgentBtn.focus();
+            return;
+          }
+          if (popover) {
+            closePopover();
+            return;
+          }
+          if (dossier?.stageExpanded) {
+            event.preventDefault();
+            setStageExpanded(dossier, false, { restoreFocus: true });
+          }
           return;
         }
-        if (dossier && !dossier.aiAgentMenu.hidden) {
-          closeAiMenus(dossier);
-          dossier.aiAgentBtn.focus();
+        if (!event.isTrusted) return;
+        if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+        if (isEditableEvent(event)) return;
+        if (!dossier || !dossier.bar.isConnected || !vaultReady || !session?.ready || pending.has(dossier.id)) return;
+        if (event.key === 's' || event.key === 'S') {
+          if (event.repeat || popover) return;
+          event.preventDefault();
+          if (dossier.stageExpanded) {
+            setStageExpanded(dossier, false, { restoreFocus: true });
+          } else {
+            setStageExpanded(dossier, true, { focusOption: true });
+          }
           return;
         }
-        if (popover) closePopover();
+        if (!dossier.stageExpanded) return;
+        if (event.key.length === 1 && event.key >= '1' && event.key <= '7') {
+          const stage = JOB_STAGES[Number(event.key) - 1];
+          if (!stage) return;
+          event.preventDefault();
+          selectStage(dossier, stage.key, { restoreFocus: true });
+          return;
+        }
+        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+          event.preventDefault();
+          moveStageFocus(dossier, event.key === 'ArrowRight' ? 1 : -1);
+        }
       }, { signal });
       window.addEventListener('resize', () => { if (popover) positionPopover(popover); }, { signal });
       document.addEventListener('scroll', () => { if (popover && !popover.editing) closePopover(); }, { capture: true, signal });
