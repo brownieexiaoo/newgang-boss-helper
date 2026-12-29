@@ -1977,13 +1977,20 @@
     });
   }
 
-  function focusActiveStageOption(view) {
-    const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
-    const target = view.stageButtons[selected >= 0 ? selected : 0];
-    if (target && !target.disabled) {
+  function focusStageOptionAt(view, index) {
+    const buttons = view.stageButtons;
+    const target = buttons[index];
+    if (!target) return;
+    buttons.forEach((btn, idx) => { btn.tabIndex = idx === index ? 0 : -1; });
+    if (!target.disabled) {
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
+  }
+
+  function focusActiveStageOption(view) {
+    const selected = JOB_STAGES.findIndex(({ key }) => key === view.record?.stage);
+    focusStageOptionAt(view, selected >= 0 ? selected : 0);
   }
 
   function moveStageFocus(view, step) {
@@ -2001,11 +2008,16 @@
       const base = selected >= 0 ? selected : (step > 0 ? -1 : 0);
       nextIndex = (base + step + buttons.length) % buttons.length;
     }
-    buttons.forEach((btn, idx) => { btn.tabIndex = idx === nextIndex ? 0 : -1; });
-    if (!buttons[nextIndex].disabled) {
-      buttons[nextIndex].focus({ preventScroll: true });
-      buttons[nextIndex].scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    }
+    focusStageOptionAt(view, nextIndex);
+  }
+
+  function hasFocusOutsideStageCapsule(view) {
+    if (!view) return true;
+    const shadowActive = view.shadow?.activeElement;
+    if (shadowActive) return !view.stageCapsule.contains(shadowActive);
+    const docActive = document.activeElement;
+    if (!docActive || docActive === document.body || docActive === document.documentElement) return false;
+    return docActive !== view.bar;
   }
 
   function setStageExpanded(view, expanded, options = {}) {
@@ -2281,6 +2293,16 @@
     barShadow.addEventListener('pointerdown', event => {
       const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
       if (view.stageExpanded && !path.includes(view.stageCapsule)) {
+        setStageExpanded(view, false);
+      }
+    });
+    barShadow.addEventListener('focusin', event => {
+      if (view.stageExpanded && event.target instanceof Node && !view.stageCapsule.contains(event.target)) {
+        setStageExpanded(view, false);
+      }
+    });
+    stageCapsule.addEventListener('focusout', event => {
+      if (view.stageExpanded && event.relatedTarget instanceof Node && !view.stageCapsule.contains(event.relatedTarget)) {
         setStageExpanded(view, false);
       }
     });
@@ -2829,6 +2851,11 @@
           setStageExpanded(dossier, false);
         }
       }, { capture: true, signal });
+      document.addEventListener('focusin', event => {
+        if (dossier?.stageExpanded && event.target !== dossier.bar) {
+          setStageExpanded(dossier, false);
+        }
+      }, { capture: true, signal });
       document.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
           if (dossier && !dossier.aiResumeMenu.hidden) {
@@ -2866,6 +2893,10 @@
           return;
         }
         if (!dossier.stageExpanded) return;
+        if (hasFocusOutsideStageCapsule(dossier)) {
+          setStageExpanded(dossier, false);
+          return;
+        }
         if (event.key.length === 1 && event.key >= '1' && event.key <= '7') {
           const stage = JOB_STAGES[Number(event.key) - 1];
           if (!stage) return;
@@ -2876,6 +2907,11 @@
         if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
           event.preventDefault();
           moveStageFocus(dossier, event.key === 'ArrowRight' ? 1 : -1);
+          return;
+        }
+        if (event.key === 'Home' || event.key === 'End') {
+          event.preventDefault();
+          focusStageOptionAt(dossier, event.key === 'Home' ? 0 : dossier.stageButtons.length - 1);
         }
       }, { signal });
       window.addEventListener('resize', () => { if (popover) positionPopover(popover); }, { signal });
