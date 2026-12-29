@@ -38,6 +38,12 @@
     interview: '面试提纲',
   };
 
+  const COPILOT_RUN_LABELS = {
+    match: '开始诊断',
+    greeting: '生成开场白',
+    interview: '生成提纲',
+  };
+
   const ANNOTATION_COLORS = [
     { key: 'amber', label: '重点' },
     { key: 'green', label: '加分' },
@@ -2200,18 +2206,11 @@
     leftDivider.setAttribute('aria-hidden', 'true');
     frag.appendChild(leftDivider);
 
-    const funnelStages = Core.JOB_STAGES.filter(stage => stage.key !== 'rejected');
-    funnelStages.forEach((stage, index) => {
-      if (index > 0) {
-        const chevron = document.createElement('span');
-        chevron.className = 'funnel-chevron';
-        chevron.setAttribute('aria-hidden', 'true');
-        chevron.textContent = '›';
-        frag.appendChild(chevron);
-      }
+    for (const stage of Core.JOB_STAGES) {
+      if (stage.key === 'rejected') continue;
       const extraClass = stage.key === 'offer' ? 'is-offer' : '';
       frag.appendChild(createFunnelMetricButton(stage.key, stage.label, counts[stage.key] || 0, extraClass));
-    });
+    }
 
     const rightDivider = document.createElement('span');
     rightDivider.className = 'funnel-divider';
@@ -2322,13 +2321,6 @@
       annTag.className = 'record-count-tag';
       annTag.textContent = `批注 ${record.annotations.length}`;
       countsWrap.appendChild(annTag);
-    }
-
-    if (!record.memo && record.annotations.length === 0) {
-      const idleTag = document.createElement('span');
-      idleTag.className = 'record-count-tag';
-      idleTag.textContent = '暂无笔记';
-      countsWrap.appendChild(idleTag);
     }
 
     const timeEl = document.createElement('span');
@@ -3138,51 +3130,30 @@
   function renderCopilotHeaderSummary(record) {
     const badge = els.aiSummaryBadge;
     const staleBadge = els.aiSummaryStaleBadge;
-    badge.className = 'pill';
     staleBadge.hidden = true;
 
-    if (!record) {
-      badge.classList.add('pill-muted');
-      badge.textContent = '未诊断';
-      return;
-    }
-
-    if (hasAnyActiveTaskForJob(record.id)) {
-      badge.classList.add('pill-accent');
+    if (record && hasAnyActiveTaskForJob(record.id)) {
+      badge.className = 'pill pill-accent';
       badge.textContent = '分析中…';
       return;
     }
 
-    const match = record.ai?.match;
-    const selectedResume = getSelectedResume();
-    if (match && VERDICT_META[match.verdict]) {
-      const info = VERDICT_META[match.verdict];
-      badge.classList.add(`ai-verdict-${info.tone}`);
-      badge.textContent = info.label;
-      const matchStale = getCopilotStaleInfo(record, match, selectedResume, state.copilot.resumes);
-      if (matchStale) {
-        staleBadge.textContent = matchStale.isUpgrade ? '可升级' : '可能过期';
-        staleBadge.title = matchStale.details;
-        staleBadge.hidden = false;
-      }
-      return;
-    }
+    const match = record?.ai?.match;
+    const verdict = VERDICT_META[match?.verdict];
+    badge.className = verdict ? `pill ai-verdict-${verdict.tone}` : 'pill pill-muted is-empty';
+    badge.textContent = verdict ? verdict.label : '未诊断';
 
-    if (record.ai?.interview || record.ai?.greetings) {
-      badge.classList.add('pill-info');
-      badge.textContent = '已有 AI 建议';
-      const activeOut = getCopilotOutputForTab(record, state.copilot.activeTab) || record.ai.interview || record.ai.greetings;
-      const stale = getCopilotStaleInfo(record, activeOut, selectedResume, state.copilot.resumes);
-      if (stale) {
-        staleBadge.textContent = stale.isUpgrade ? '可升级' : '可能过期';
-        staleBadge.title = stale.details;
-        staleBadge.hidden = false;
-      }
-      return;
-    }
+    const output = verdict
+      ? match
+      : getCopilotOutputForTab(record, state.copilot.activeTab) || record?.ai?.interview || record?.ai?.greetings;
+    if (!output) return;
 
-    badge.classList.add('pill-muted');
-    badge.textContent = '未诊断';
+    const stale = getCopilotStaleInfo(record, output, getSelectedResume(), state.copilot.resumes);
+    if (stale) {
+      staleBadge.textContent = stale.isUpgrade ? '可升级' : '可能过期';
+      staleBadge.title = stale.details;
+      staleBadge.hidden = false;
+    }
   }
 
   function formatCopilotStageText(taskEntry) {
@@ -3217,33 +3188,15 @@
     const staleInfo = getCopilotStaleInfo(record, output, selectedResume, state.copilot.resumes);
     const errInfo = record ? state.copilot.errorsByKey.get(copilotTaskKey(record.id, task)) : null;
 
-    // Primary Run & Stop buttons
+    // Run & Stop buttons
     const isRunning = Boolean(activeTask);
     els.aiStopBtn.hidden = !isRunning;
     els.aiStopBtn.disabled = false;
 
-    if (isRunning) {
-      els.aiRunBtn.disabled = true;
-      els.aiRunBtn.textContent = `${COPILOT_TASK_LABELS[task]}生成中…`;
-    } else if (!selectedResume && task === 'greeting') {
-      els.aiRunBtn.disabled = true;
-      els.aiRunBtn.textContent = '需先导入个人简历';
-    } else {
-      els.aiRunBtn.disabled = !record;
-      if (staleInfo?.isUpgrade) {
-        els.aiRunBtn.textContent = '结合简历重新生成';
-      } else if (output) {
-        els.aiRunBtn.textContent = !selectedResume
-          ? `重新仅拆解 JD`
-          : `重新生成${COPILOT_TASK_LABELS[task]}`;
-      } else if (!selectedResume) {
-        els.aiRunBtn.textContent = task === 'match' ? '仅拆解 JD（未导入简历）' : '仅基于 JD 生成提纲';
-      } else if (!selectedAgent && state.copilot.agentsLoaded) {
-        els.aiRunBtn.textContent = `生成${COPILOT_TASK_LABELS[task]}（转手动）`;
-      } else {
-        els.aiRunBtn.textContent = `生成${COPILOT_TASK_LABELS[task]}`;
-      }
-    }
+    els.aiRunBtn.className = output ? 'btn btn-subtle btn-xs' : 'btn btn-primary btn-xs';
+    els.aiRunBtn.disabled = isRunning || !record || (task === 'greeting' && !selectedResume);
+    const runLabel = output ? (task === 'match' ? '重新诊断' : '重新生成') : COPILOT_RUN_LABELS[task];
+    els.aiRunBtn.textContent = isRunning ? '生成中…' : runLabel;
 
     // Stale warning badge (never auto-reruns)
     if (staleInfo && !isRunning) {
@@ -3277,23 +3230,19 @@
       } else if (state.copilot.resumeFallbackNotice) {
         els.aiStatusLine.textContent = state.copilot.resumeFallbackNotice;
       } else if (state.copilot.agentsLoaded && !selectedAgent) {
-        els.aiStatusLine.textContent = '未检测到本地 CLI Agent，可展开右侧「手动模式」复制提示词使用';
+        els.aiStatusLine.textContent = '未检测到本地 Agent，可使用手动模式';
       } else {
         els.aiStatusLine.textContent = '';
       }
     }
+    els.aiStatusLine.parentElement.hidden = !els.aiStatusLine.textContent;
 
-    // Manual mode hint text tailored to active tab
-    if (els.aiManualHint) {
-      if (task === 'greeting') {
-        els.aiManualHint.textContent = !selectedResume
-          ? '定制开场白需先导入个人简历；导入后可复制提示词或直接粘贴纯文本草稿'
-          : '复制完整提示词发给任意模型，可粘贴返回的 JSON，或直接粘贴一条纯文本开场白草稿';
-      } else {
-        els.aiManualHint.textContent = !selectedResume
-          ? '当前无简历，提示词将按「仅分析 JD」模式生成；发给任意模型后将返回的 JSON 粘贴到下方'
-          : '复制完整提示词发给任意模型，再将返回的 JSON 粘贴到下方校验入库';
-      }
+    if (selectedResume) {
+      els.aiManualHint.textContent = '复制提示词发给外部模型，将返回的 JSON 粘贴到下方入库';
+    } else if (task === 'greeting') {
+      els.aiManualHint.textContent = '请先导入简历，再生成开场白';
+    } else {
+      els.aiManualHint.textContent = '提示词仅分析 JD，将外部模型返回的 JSON 粘贴到下方入库';
     }
     els.aiCopyPromptBtn.disabled = !record || (task === 'greeting' && !selectedResume);
     els.aiApplyManualBtn.disabled = !record || (task === 'greeting' && !selectedResume);
@@ -3337,8 +3286,8 @@
     const text = document.createElement('span');
     text.className = 'ai-jd-only-text';
     text.textContent = resumes.length > 0
-      ? '检测到已有个人简历，点击上方「结合简历重新生成」即可升级为个性化分析。'
-      : '导入 PDF 简历后可升级为结合个人经历的个性化分析。';
+      ? '可结合当前简历重新分析。'
+      : '导入简历后可结合个人经历分析。';
     banner.appendChild(text);
 
     if (!resumes.length) {
@@ -3400,7 +3349,7 @@
 
       const heading = document.createElement('h3');
       heading.className = 'ai-block-title';
-      heading.textContent = '核心岗位要求拆解';
+      heading.textContent = '核心诉求';
       sec.appendChild(heading);
 
       const list = document.createElement('ul');
@@ -3421,7 +3370,7 @@
 
       const heading = document.createElement('h3');
       heading.className = 'ai-block-title';
-      heading.textContent = '核心匹配证据';
+      heading.textContent = '匹配证据';
       sec.appendChild(heading);
 
       const grid = document.createElement('div');
@@ -3464,7 +3413,7 @@
 
       const heading = document.createElement('h3');
       heading.className = 'ai-block-title';
-      heading.textContent = '关键缺口与应对';
+      heading.textContent = '缺口与应对';
       sec.appendChild(heading);
 
       const grid = document.createElement('div');
@@ -3507,7 +3456,7 @@
 
       const heading = document.createElement('h3');
       heading.className = 'ai-block-title';
-      heading.textContent = '风险与关注点';
+      heading.textContent = '风险提示';
       sec.appendChild(heading);
 
       const list = document.createElement('ul');
@@ -3622,7 +3571,7 @@
 
       const heading = document.createElement('h3');
       heading.className = 'ai-block-title';
-      heading.textContent = '岗位核心考察维度';
+      heading.textContent = '考察重点';
       sec.appendChild(heading);
 
       const chips = document.createElement('div');
@@ -3644,7 +3593,7 @@
 
       const heading = document.createElement('h3');
       heading.className = 'ai-block-title';
-      heading.textContent = '深挖题与答题抓手';
+      heading.textContent = '追问与答题思路';
       sec.appendChild(heading);
 
       const list = document.createElement('ol');
@@ -3704,7 +3653,7 @@
 
       const heading = document.createElement('h3');
       heading.className = 'ai-block-title';
-      heading.textContent = '短板追问与防守口径';
+      heading.textContent = '短板与应对';
       sec.appendChild(heading);
 
       const grid = document.createElement('div');
@@ -3747,7 +3696,7 @@
 
       const heading = document.createElement('h3');
       heading.className = 'ai-block-title';
-      heading.textContent = '建议反问清单';
+      heading.textContent = '反问清单';
       sec.appendChild(heading);
 
       const list = document.createElement('ul');
@@ -3765,69 +3714,29 @@
     container.replaceChildren(wrap);
   }
 
-  function renderCopilotEmptyState(container, record, task, selectedResume) {
+  function renderCopilotEmptyState(container, task, selectedResume) {
     const box = document.createElement('div');
     box.className = 'ai-empty-state';
 
-    if (!selectedResume && task === 'greeting') {
-      const title = document.createElement('div');
-      title.className = 'ai-empty-title';
-      title.textContent = '定制开场白需先导入个人简历';
-
-      const desc = document.createElement('p');
-      desc.className = 'ai-empty-desc';
-      desc.textContent = '开场白需要结合你的项目亮点与真实经历，暂不支持无简历纯 JD 生成。请先前往 BOSS 在线简历页导入 PDF 简历，或暂时使用聊天页静态模板。';
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-primary btn-xs';
-      btn.textContent = '前往 BOSS 简历页导入 PDF ↗';
-      btn.addEventListener('click', openBossResumePage);
-
-      box.append(title, desc, btn);
-      container.replaceChildren(box);
-      return;
-    }
-
-    if (!selectedResume) {
-      const badge = document.createElement('span');
-      badge.className = 'pill ai-verdict-jd-only';
-      badge.textContent = '仅分析 JD（未结合简历）';
-      box.appendChild(badge);
-    }
-
-    const title = document.createElement('div');
-    title.className = 'ai-empty-title';
     const desc = document.createElement('p');
     desc.className = 'ai-empty-desc';
+    const runLabel = COPILOT_RUN_LABELS[task];
 
     if (task === 'match') {
-      title.textContent = selectedResume ? '尚未生成岗位匹配诊断' : '尚无简历，可先执行纯 JD 拆解';
       desc.textContent = selectedResume
-        ? `将结合「${selectedResume.fileName}」与当前岗位 JD，输出定性匹配档位、核心匹配证据、能力缺口与风险提示。`
-        : '当前将仅拆解 JD 核心要求与风险点（不编造个人经历）；导入 PDF 简历后可一键升级为个性化诊断。';
+        ? `点击右上角「${runLabel}」，结合当前简历分析匹配点与缺口。`
+        : `点击右上角「${runLabel}」，先梳理 JD 要求与风险。`;
     } else if (task === 'greeting') {
-      const hasFullJd = Boolean(record?.jdText && record.jdText.trim().length >= 20);
-      title.textContent = '尚未生成定制开场白';
-      desc.textContent = hasFullJd
-        ? `将结合「${selectedResume.fileName}」与完整 JD 生成 2–3 条差异化中文开场白，生成后同步可供 BOSS 沟通页一键填入。`
-        : `当前岗位暂无完整 JD，将基于公司与岗位名结合「${selectedResume.fileName}」生成开场白（建议先补充 JD 获得更佳效果）。`;
-    } else {
-      title.textContent = selectedResume ? '尚未生成单岗面试准备提纲' : '尚无简历，可先生成纯 JD 考察提纲';
       desc.textContent = selectedResume
-        ? `将结合「${selectedResume.fileName}」与岗位 JD 提炼考察维度、简历深挖题、短板防守口径与反问清单；生成后可一键追加到面试笔记。`
-        : '当前仅根据 JD 拆解考察维度、通用追问与反问清单（不虚构简历锚点）；导入简历后可随时升级。';
+        ? `点击右上角「${runLabel}」，拟写不同切入角度的草稿。`
+        : '先在上方导入简历，再生成开场白。';
+    } else {
+      desc.textContent = selectedResume
+        ? `点击右上角「${runLabel}」，梳理高频追问与反问清单。`
+        : `点击右上角「${runLabel}」，根据 JD 梳理追问与反问。`;
     }
 
-    box.append(title, desc);
-    if (!selectedResume) {
-      const importBtn = document.createElement('button');
-      importBtn.type = 'button';
-      importBtn.className = 'btn btn-subtle btn-xs';
-      importBtn.textContent = '去 BOSS 简历页导入 PDF ↗';
-      importBtn.addEventListener('click', openBossResumePage);
-      box.appendChild(importBtn);
-    }
+    box.appendChild(desc);
     container.replaceChildren(box);
   }
 
@@ -3846,7 +3755,7 @@
     }
 
     if (!output) {
-      renderCopilotEmptyState(els.aiResultContainer, record, task, selectedResume);
+      renderCopilotEmptyState(els.aiResultContainer, task, selectedResume);
       return;
     }
 
@@ -3884,7 +3793,7 @@
       case 'binary_missing':
         return '未找到所选 Agent 可执行文件，请重新检测或切换其他 Agent';
       case 'vault_not_ready':
-        return '请先完成本地目录绑定后再使用 AI 助手';
+        return '请先绑定本地目录，再使用岗位分析';
       default:
         return rawMessage || '生成失败，请重试或切换手动模式';
     }
@@ -3892,7 +3801,7 @@
 
   async function handleRunCopilot() {
     if (!isVaultReady(state.vaultMeta)) {
-      showToast('请先完成本机桥接与目录绑定后再使用 AI 助手', 'error');
+      showToast('请先完成本机桥接与目录绑定，再使用岗位分析', 'error');
       return;
     }
     let current = getActiveRecord();

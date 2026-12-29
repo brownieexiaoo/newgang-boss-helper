@@ -307,16 +307,15 @@
           </div>
         </section>
 
-        <section class="card editor-section-card ai-copilot-card" aria-label="AI 岗位助手">
+        <section class="card editor-section-card ai-copilot-card" aria-label="岗位分析">
           <details id="aiCopilotSection" class="ai-copilot-details">
             <summary class="ai-copilot-summary">
               <div class="section-title-group">
                 <span class="ai-copilot-chevron" aria-hidden="true">▸</span>
-                <h2 class="section-title">AI 岗位助手</h2>
-                <span id="aiSummaryBadge" class="pill pill-muted">未诊断</span>
+                <h2 class="section-title">岗位分析</h2>
+                <span id="aiSummaryBadge" class="pill pill-muted is-empty">未诊断</span>
                 <span id="aiSummaryStaleBadge" class="pill pill-warn" hidden>可能过期</span>
               </div>
-              <span class="section-hint">本地 Agent · 匹配诊断 / 开场白 / 面试提纲</span>
             </summary>
 
             <div id="aiCopilotBody" class="ai-copilot-body">
@@ -339,7 +338,7 @@
                     </button>
                     <div id="aiResumeMenu" class="ai-popover-menu" role="menu" aria-label="选择简历档案" hidden></div>
                   </div>
-
+                  <span class="ai-picker-sep" aria-hidden="true"></span>
                   <div id="aiAgentPickerWrap" class="ai-picker-wrap">
                     <button
                       id="aiAgentPickerBtn"
@@ -374,7 +373,7 @@
               </div>
 
               <div class="ai-tabs-row">
-                <div class="ai-tablist" role="tablist" aria-label="AI 岗位助手功能页签">
+                <div class="ai-tablist" role="tablist" aria-label="岗位分析页签">
                   <button
                     id="aiTabMatchBtn"
                     type="button"
@@ -397,14 +396,14 @@
                     aria-selected="false"
                   >面试提纲</button>
                 </div>
+                <div class="ai-action-buttons">
+                  <span id="aiStaleBadge" class="ai-stale-chip" hidden></span>
+                  <button id="aiRunBtn" type="button" class="btn btn-primary btn-xs">开始诊断</button>
+                  <button id="aiStopBtn" type="button" class="btn btn-subtle btn-xs" hidden>停止</button>
+                </div>
               </div>
 
-              <div class="ai-action-bar">
-                <div class="ai-action-buttons">
-                  <button id="aiRunBtn" type="button" class="btn btn-primary btn-sm">生成匹配诊断</button>
-                  <button id="aiStopBtn" type="button" class="btn btn-subtle btn-sm" hidden>停止</button>
-                  <span id="aiStaleBadge" class="ai-stale-chip" hidden></span>
-                </div>
+              <div class="ai-status-row" hidden>
                 <div id="aiStatusLine" class="ai-status-line" role="status" aria-live="polite"></div>
               </div>
 
@@ -414,8 +413,8 @@
 
               <div id="aiManualPanel" class="ai-manual-panel" hidden>
                 <div class="ai-manual-head">
-                  <span class="ai-manual-title">手动模式（无 CLI 兜底）</span>
-                  <span id="aiManualHint" class="ai-manual-hint">复制完整提示词发给任意模型，再将返回的 JSON 粘贴到下方校验入库</span>
+                  <span class="ai-manual-title">手动模式</span>
+                  <span id="aiManualHint" class="ai-manual-hint">复制提示词发给外部模型，将返回的 JSON 粘贴到下方入库</span>
                 </div>
                 <div class="ai-manual-actions-top">
                   <button id="aiCopyPromptBtn" type="button" class="btn btn-subtle btn-xs">复制完整提示词</button>
@@ -445,9 +444,8 @@
           <div class="section-head">
             <div class="section-title-group">
               <h2 class="section-title">面试与笔试笔记</h2>
-              <span class="pill pill-muted">Markdown</span>
             </div>
-            <span class="section-hint">按 Ctrl / Cmd + S 快速保存</span>
+            <span class="section-hint">⌘S 保存</span>
           </div>
           <textarea
             id="editor-memo"
@@ -464,7 +462,7 @@
               <h2 class="section-title">JD 划词批注</h2>
               <span id="editor-annotations-count" class="count-badge">0</span>
             </div>
-            <span class="section-hint">支持在 BOSS 职位页划词收集或在此手动补充</span>
+            <span class="section-hint">BOSS 职位页划词自动同步</span>
           </div>
 
           <div id="editor-annotations-empty" class="empty-inline">
@@ -509,7 +507,7 @@
               <h2 class="section-title">流程时间线</h2>
               <span id="editor-history-count" class="count-badge">0</span>
             </div>
-            <span class="section-hint">每次阶段变更自动记录</span>
+            <span class="section-hint">自动记录</span>
           </div>
           <ol id="editor-history" class="history-timeline"></ol>
         </section>
