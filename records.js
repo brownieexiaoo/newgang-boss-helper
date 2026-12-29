@@ -90,13 +90,13 @@
     }
     .boss-job-helper-record-row {
       display: flex; align-items: center; justify-content: space-between;
-      flex-wrap: nowrap; gap: 10px; padding: 7px 12px; width: 100%;
+      flex-wrap: wrap; gap: 6px 10px; padding: 7px 12px; width: 100%;
     }
     .boss-job-helper-record-head-left, .boss-job-helper-record-head-actions {
-      display: flex; align-items: center; gap: 6px; min-width: 0;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0;
     }
-    .boss-job-helper-record-head-left { flex: 1 1 auto; overflow: hidden; }
-    .boss-job-helper-record-head-actions { flex: 0 0 auto; justify-content: flex-end; }
+    .boss-job-helper-record-head-left { flex: 1 1 auto; }
+    .boss-job-helper-record-head-actions { flex: 0 1 auto; justify-content: flex-end; margin-inline-start: auto; }
     .boss-job-helper-stage-row {
       display: flex; align-items: center; gap: 8px; padding: 5px 12px 7px;
       border-top: 1px solid #EFEAE0; background: #FDFBF8;
