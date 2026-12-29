@@ -175,7 +175,7 @@
     }
     .boss-job-helper-stage-pills {
       display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin;
-      padding: 2px 0;
+      padding: 4px; margin: -2px -4px;
     }
     .boss-job-helper-stage-pills button {
       flex: none; min-height: 25px; padding: 2px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap;
