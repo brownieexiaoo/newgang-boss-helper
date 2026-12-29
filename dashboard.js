@@ -680,7 +680,7 @@
     const code = res?.state || res?.code || '';
     if (code === 'bridge_missing') return 'bridge_missing';
     if (code === 'missing_dir' || code === 'not_writable') return 'missing_dir';
-    if (code === 'conflict_empty_local') return 'conflict_empty_local';
+    if (code === 'conflict_empty_local' || code === 'vault_mismatch') return 'conflict_empty_local';
     return 'io_error';
   }
 
@@ -726,10 +726,15 @@
   }
 
   async function writeVaultAndFinalizeMeta(dirPath, options = {}) {
-    const res = await sendMessageWithTimeout(
-      { type: 'vault:writeDir', dirPath, forceDailySnapshot: Boolean(options.forceDailySnapshot) },
-      25000
-    );
+    const msg = {
+      type: 'vault:writeDir',
+      dirPath,
+      forceDailySnapshot: Boolean(options.forceDailySnapshot),
+    };
+    if (typeof options.expectedVaultId === 'string') {
+      msg.expectedVaultId = options.expectedVaultId;
+    }
+    const res = await sendMessageWithTimeout(msg, 25000);
     if (!res?.ok) {
       const err = new Error(res?.message || res?.error || '写入本地金库失败');
       err.vaultResponse = res;
@@ -1009,7 +1014,10 @@
         if (!pending.dirPath) return;
         const preRestoreSource = pending.incomingData || localAll;
         await writePreRestoreToDir(pending.dirPath, preRestoreSource);
-        await writeVaultAndFinalizeMeta(pending.dirPath);
+        const overwriteExpectedVaultId = typeof pending.expectedVaultId === 'string'
+          ? pending.expectedVaultId
+          : (pending.dirPath === state.dirPath ? (state.vaultMeta?.vaultId || '') : '');
+        await writeVaultAndFinalizeMeta(pending.dirPath, { expectedVaultId: overwriteExpectedVaultId });
         closeVaultRestoreModal();
         renderDirStatus();
         const dirLabel = dirNameFromPath(pending.dirPath, pending.dirName);
@@ -1019,16 +1027,25 @@
 
       const mode = action === 'merge' ? 'merge' : 'replace';
       const prevDirPath = state.dirPath;
+      const prevBinding = {
+        dirPath: state.vaultMeta?.dirPath || '',
+        dirName: state.vaultMeta?.dirName || '',
+        vaultId: state.vaultMeta?.vaultId || '',
+        vaultInitialized: Boolean(state.vaultMeta?.vaultInitialized),
+      };
       const isCrossDirSwitch = Boolean(pending.dirPath && prevDirPath && pending.dirPath !== prevDirPath);
 
       // Always write a pre-restore snapshot of local state before applying restore when directory is available.
       // When switching from dir A to dir B with 'replace', save dir A's local data in dir A instead of polluting dir B.
+      let writtenPreRestoreDir = '';
       if (mode === 'replace' && isCrossDirSwitch) {
         if (isVaultReady(state.vaultMeta)) {
           await writePreRestoreToDir(prevDirPath, localAll);
+          writtenPreRestoreDir = prevDirPath;
         } else {
           try {
             await writePreRestoreToDir(prevDirPath, localAll);
+            writtenPreRestoreDir = prevDirPath;
           } catch {
             // Previous directory is already inaccessible; avoid polluting the new directory with old data
           }
@@ -1037,39 +1054,64 @@
         const preRestoreDirPath = pending.dirPath || (isVaultReady(state.vaultMeta) ? state.dirPath : '');
         if (preRestoreDirPath) {
           await writePreRestoreToDir(preRestoreDirPath, localAll);
+          writtenPreRestoreDir = preRestoreDirPath;
         }
       }
 
-      // Re-read local storage right after pre-restore snapshot so concurrent edits/parses are not dropped,
-      // and pre-bind the target directory path before mutating local data when switching directories.
+      // Re-read local storage right after pre-restore snapshot; if backup keys changed during the disk write,
+      // refresh the pre-restore snapshot from freshLocalAll so replace mode never drops unsnapshotted records.
       const freshLocalAll = await chrome.storage.local.get(null);
+      if (writtenPreRestoreDir) {
+        const beforeBackupJson = JSON.stringify(Core.exportBackupPayload(localAll, { includeResumeHistory: true }).data);
+        const freshBackupJson = JSON.stringify(Core.exportBackupPayload(freshLocalAll, { includeResumeHistory: true }).data);
+        if (beforeBackupJson !== freshBackupJson) {
+          await writePreRestoreToDir(writtenPreRestoreDir, freshLocalAll);
+        }
+      }
+
+      // Pre-bind the target directory path with vaultInitialized: false before mutating local data when switching directories,
+      // and roll back the binding metadata if local restore fails before storage commits.
       if (isCrossDirSwitch) {
         const targetDirName = dirNameFromPath(pending.dirPath, pending.dirName);
         setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
           dirPath: pending.dirPath,
           dirName: targetDirName,
           vaultId: '',
+          vaultInitialized: false,
           dirty: true,
           syncPaused: true,
           syncPausedAt: Date.now(),
         }));
       }
 
-      const restoreRes = await Vault.applyRestoreToStorage(
-        chrome.storage.local,
-        freshLocalAll,
-        pending.incomingData,
-        mode,
-        {
-          extensionVersion,
-          incomingExportedAt: pending.incomingExportedAt ?? Date.now(),
-          localUpdatedAt: state.vaultMeta?.lastChangeAt || 0,
+      let restoreRes;
+      try {
+        restoreRes = await Vault.applyRestoreToStorage(
+          chrome.storage.local,
+          freshLocalAll,
+          pending.incomingData,
+          mode,
+          {
+            extensionVersion,
+            incomingExportedAt: pending.incomingExportedAt ?? Date.now(),
+            localUpdatedAt: state.vaultMeta?.lastChangeAt || 0,
+          }
+        );
+      } catch (restoreErr) {
+        if (isCrossDirSwitch) {
+          setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+            dirPath: prevBinding.dirPath,
+            dirName: prevBinding.dirName,
+            vaultId: prevBinding.vaultId,
+            vaultInitialized: prevBinding.vaultInitialized,
+          }));
         }
-      );
+        throw restoreErr;
+      }
 
       // Immediately commit local restore state, close modal (preventing double-click), reload UI, and show undo banner
       state.lastRollbackPayload = isCrossDirSwitch
-        ? { ...restoreRes.rollbackPayload, previousDirPath: prevDirPath }
+        ? { ...restoreRes.rollbackPayload, previousDirPath: prevDirPath, previousVaultId: prevBinding.vaultId }
         : restoreRes.rollbackPayload;
       closeVaultRestoreModal();
       await reloadDashboardFromStorage();
@@ -1083,9 +1125,12 @@
 
       // Separate try/catch for directory binding & disk sync via Native Host
       const targetDirPath = pending.dirPath || state.dirPath;
+      const targetExpectedVaultId = typeof pending.expectedVaultId === 'string'
+        ? pending.expectedVaultId
+        : (targetDirPath === prevBinding.dirPath ? prevBinding.vaultId : '');
       if (targetDirPath) {
         try {
-          await writeVaultAndFinalizeMeta(targetDirPath);
+          await writeVaultAndFinalizeMeta(targetDirPath, { expectedVaultId: targetExpectedVaultId });
           renderDirStatus();
           showToast(`已完成${actionLabel}，自动落盘已保持同步`, 'ok', 3800);
         } catch (syncErr) {
@@ -1358,6 +1403,7 @@
         }
         // Restore local storage FIRST before writing to directory
         const prevDirPath = state.dirPath;
+        const prevVaultId = state.vaultMeta?.vaultId || '';
         const isCrossDirSwitch = Boolean(dirPath && prevDirPath && dirPath !== prevDirPath);
         let restoreRes;
         try {
@@ -1373,7 +1419,7 @@
           return;
         }
         state.lastRollbackPayload = isCrossDirSwitch
-          ? { ...restoreRes.rollbackPayload, previousDirPath: prevDirPath }
+          ? { ...restoreRes.rollbackPayload, previousDirPath: prevDirPath, previousVaultId: prevVaultId }
           : restoreRes.rollbackPayload;
         await reloadDashboardFromStorage();
         const restoredJobs = state.records.length;
@@ -1382,8 +1428,9 @@
           `已从历史快照「${labelName} / ${snapshot.name}」恢复全部数据（共 ${restoredJobs} 条岗位、${restoredResumes} 条简历历史）。如不符合预期，可一键撤销。`
         );
 
+        const expectedVaultId = String(pending.inspection?.manifest?.vaultId || (dirPath === prevDirPath ? prevVaultId : ''));
         try {
-          const { writeRes } = await writeVaultAndFinalizeMeta(dirPath);
+          const { writeRes } = await writeVaultAndFinalizeMeta(dirPath, { expectedVaultId });
           syncPausedActive = false;
           renderDirStatus();
           const jobsCount = snapshotStats?.jobs ?? writeRes.counts?.jobs ?? 0;
@@ -1420,6 +1467,7 @@
         source: 'snapshot',
         dirPath,
         dirName: labelName,
+        expectedVaultId: String(pending.inspection?.manifest?.vaultId || (dirPath === state.dirPath ? (state.vaultMeta?.vaultId || '') : '')),
         incomingData: snapshotData,
         incomingExportedAt: snapshotExportedAt,
         incomingStats: snapshotStats,
@@ -1447,7 +1495,7 @@
     setVaultSnapshotsModalBusy(true);
     try {
       await flushDraftIfDirty();
-      await writeVaultAndFinalizeMeta(dirPath);
+      await writeVaultAndFinalizeMeta(dirPath, { expectedVaultId: String(pending.inspection?.manifest?.vaultId || '') });
       closeVaultSnapshotsModal();
       renderDirStatus();
       showToast(`已用本机数据重新初始化「${labelName}」并开启自动落盘`, 'ok', 4200);
@@ -1534,6 +1582,7 @@
           source: 'directory',
           dirPath: resolvedPath,
           dirName: resolvedName,
+          expectedVaultId: String(inspection.manifest?.vaultId || ''),
           incomingData: inspection.latest.parsed.data,
           incomingExportedAt: inspection.latest.parsed.exportedAt,
           incomingStats: inspection.latest.parsed.stats,
@@ -1565,7 +1614,9 @@
 
         // Only after local restore succeeds: write vault & finalize meta
         try {
-          const { writeRes } = await writeVaultAndFinalizeMeta(resolvedPath);
+          const { writeRes } = await writeVaultAndFinalizeMeta(resolvedPath, {
+            expectedVaultId: String(inspection.manifest?.vaultId || ''),
+          });
           syncPausedActive = false;
           renderDirStatus();
 
@@ -1605,6 +1656,7 @@
           source: 'directory',
           dirPath: resolvedPath,
           dirName: resolvedName,
+          expectedVaultId: String(inspection.manifest?.vaultId || ''),
           incomingData: inspection.latest.parsed.data,
           incomingExportedAt: inspection.latest.parsed.exportedAt,
           incomingStats: inspection.latest.parsed.stats,
@@ -1629,7 +1681,9 @@
       }
 
       // Case 4: Empty directory or legacy v2.2.0 .md only -> bind & perform initial full persist
-      await writeVaultAndFinalizeMeta(resolvedPath);
+      await writeVaultAndFinalizeMeta(resolvedPath, {
+        expectedVaultId: String(inspection.manifest?.vaultId || ''),
+      });
       syncPausedActive = false;
       renderDirStatus();
       showToast(`已绑定「${resolvedName}」并完成首次全量落盘，后续变更自动同步`, 'ok', 4200);
@@ -1760,8 +1814,11 @@
       await reloadDashboardFromStorage();
 
       if (undoTargetDirPath) {
+        const undoExpectedVaultId = isCrossDirUndo
+          ? String(rollbackPayload.previousVaultId || '')
+          : String(state.vaultMeta?.vaultId || '');
         try {
-          await writeVaultAndFinalizeMeta(undoTargetDirPath);
+          await writeVaultAndFinalizeMeta(undoTargetDirPath, { expectedVaultId: undoExpectedVaultId });
           syncPausedActive = false;
           renderDirStatus();
         } catch (syncErr) {
@@ -2607,7 +2664,7 @@
 
         if (state.dirPath) {
           try {
-            await writeVaultAndFinalizeMeta(state.dirPath);
+            await writeVaultAndFinalizeMeta(state.dirPath, { expectedVaultId: String(state.vaultMeta?.vaultId || '') });
             renderDirStatus();
           } catch (syncErr) {
             const nextState = mapNativeErrorToPermissionState(syncErr?.vaultResponse);
@@ -2637,6 +2694,7 @@
         source: 'json',
         dirPath: '',
         dirName: '',
+        expectedVaultId: String(state.vaultMeta?.vaultId || ''),
         incomingData: parsed.data || {},
         incomingExportedAt: parsed.exportedAt,
         incomingStats: parsed.stats,

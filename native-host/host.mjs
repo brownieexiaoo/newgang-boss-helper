@@ -20,7 +20,7 @@ import {
 } from '../resume-schema.mjs';
 
 export const HOST_NAME = 'com.newgang.resume_bridge';
-export const HOST_VERSION = '2.0.0';
+export const HOST_VERSION = '2.0.1';
 
 const SCHEMA_JSON_STRING = JSON.stringify(BOSS_RESUME_JSON_SCHEMA);
 
@@ -1065,10 +1065,16 @@ export function handleVaultWrite(msg = {}) {
     const vaultDir = vaultSubdir(dirPath, VAULT_DIR, true);
     const snapshotsDir = vaultSubdir(vaultDir, SNAPSHOTS_DIR, true);
     const previous = readVaultManifest(vaultDir);
-    if (typeof msg.expectedVaultId === 'string' && msg.expectedVaultId.trim() &&
-        typeof previous?.vaultId === 'string' && previous.vaultId.trim() &&
-        previous.vaultId.trim() !== msg.expectedVaultId.trim()) {
-      throw vaultError('vault_mismatch', '目标目录中的金库标识与当前绑定不一致，已中止写入以防覆盖。');
+    const expectedVaultId = typeof msg.expectedVaultId === 'string' ? msg.expectedVaultId.trim() : '';
+    const previousVaultId = typeof previous?.vaultId === 'string' ? previous.vaultId.trim() : '';
+    const hasExistingVaultArtifact = Boolean(
+      previous ||
+      lstatIfPresent(path.join(vaultDir, LATEST_FILE)) ||
+      lstatIfPresent(path.join(vaultDir, MANIFEST_FILE)) ||
+      fs.readdirSync(snapshotsDir).length > 0
+    );
+    if (expectedVaultId && hasExistingVaultArtifact && previousVaultId !== expectedVaultId) {
+      throw vaultError('vault_mismatch', '目标目录中的金库标识缺失或与当前绑定不一致，已中止写入以防覆盖。');
     }
     const staleNames = new Set(Array.isArray(previous?.managedMarkdownFiles) ? previous.managedMarkdownFiles : []);
     writeFileAtomic(path.join(vaultDir, LATEST_FILE), latestText);
@@ -1152,6 +1158,33 @@ const VAULT_HANDLERS = new Map([
   ['vault:writePreRestore', handleVaultWritePreRestore],
 ]);
 
+export function buildVaultWireMessages(result, requestId = '', maxBytes = 700 * 1024, chunkChars = 100 * 1024) {
+  const serialized = JSON.stringify(result);
+  if (Buffer.byteLength(serialized, 'utf8') <= maxBytes) {
+    return [result];
+  }
+  const chunks = [];
+  for (let offset = 0; offset < serialized.length; offset += chunkChars) {
+    chunks.push(serialized.slice(offset, offset + chunkChars));
+  }
+  const frames = chunks.map((data, index) => ({
+    type: 'vault:chunk',
+    requestId,
+    field: '__envelope__',
+    index,
+    total: chunks.length,
+    data,
+  }));
+  frames.push({
+    type: result?.type || 'vault:result',
+    requestId,
+    ok: Boolean(result?.ok),
+    chunkedEnvelope: true,
+    chunkCount: chunks.length,
+  });
+  return frames;
+}
+
 // ---- Native Messaging Main Loop ----
 
 function startHost() {
@@ -1185,29 +1218,11 @@ function startHost() {
     const vaultHandler = VAULT_HANDLERS.get(msg.type);
     if (vaultHandler) {
       const sendVaultResult = (result) => new Promise((resolve) => {
-        const chunkField = msg.type === 'vault:inspect' ? 'latestRawText'
-          : msg.type === 'vault:readSnapshot' ? 'rawText' : null;
-        const text = chunkField && typeof result?.[chunkField] === 'string' ? result[chunkField] : null;
-        if (text && Buffer.byteLength(JSON.stringify(result), 'utf8') > 700 * 1024) {
-          const chunks = [];
-          const chunkChars = 120 * 1024;
-          for (let offset = 0; offset < text.length; offset += chunkChars) {
-            chunks.push(text.slice(offset, offset + chunkChars));
-          }
-          for (let index = 0; index < chunks.length; index++) {
-            send({
-              type: 'vault:chunk',
-              requestId,
-              field: chunkField,
-              index,
-              total: chunks.length,
-              data: chunks[index],
-            });
-          }
-          send({ ...result, [chunkField]: null, chunkedField: chunkField, chunkCount: chunks.length }, resolve);
-          return;
+        const frames = buildVaultWireMessages(result, requestId);
+        for (let i = 0; i < frames.length - 1; i++) {
+          send(frames[i]);
         }
-        send(result, resolve);
+        send(frames[frames.length - 1], resolve);
       });
       const response = Promise.resolve(vaultHandler(msg)).then(sendVaultResult);
       pendingVaultResponses.add(response);

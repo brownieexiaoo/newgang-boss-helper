@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import { isDeepStrictEqual } from 'node:util';
 import {
   HOST_VERSION, validateVaultDirPath, handleVaultCheckDir, handleVaultInspect,
-  handleVaultReadSnapshot, handleVaultWrite, handleVaultWritePreRestore,
+  handleVaultReadSnapshot, handleVaultWrite, handleVaultWritePreRestore, buildVaultWireMessages,
 } from '../native-host/host.mjs';
 
 const source = Object.fromEntries(['core.js', 'vault.js', 'background.js'].map(name =>
@@ -16,7 +16,7 @@ const source = Object.fromEntries(['core.js', 'vault.js', 'background.js'].map(n
 const START = new Date(2026, 0, 15, 12).getTime();
 const HISTORY = 'newgang:resumeHistory';
 const META = 'newgang:vaultMeta';
-const EXTENSION_VERSION = '2.3.0';
+const EXTENSION_VERSION = '2.3.1';
 const SETTINGS = {
   hideSeen: false,
   showManualHidden: true,
@@ -1111,4 +1111,113 @@ test('callNativeVault reassembles chunked host responses transparently', async (
   const res = await vm.runInContext("callNativeVault({ type: 'vault:readSnapshot' }, 5000)", context);
   assert.equal(res.ok, true);
   assert.equal(res.rawText, '{"part":"ok"}');
+});
+
+test('host rejects expectedVaultId writes when manifest is missing, malformed, or lacks vaultId while latest exists', async t => {
+  const dirPath = tempVaultDir(t);
+  const { Vault, storage, sendMessage } = worker({ dirPath });
+  const initialPayload = Vault.buildVaultWritePayload({ 'job:keep': job('keep') });
+  const first = writeHostVault(dirPath, initialPayload);
+  const vaultDir = path.dirname(latestPath(dirPath));
+  const manifestPath = path.join(vaultDir, 'manifest.json');
+  const nextPayload = Vault.buildVaultWritePayload({ 'job:new': job('new') });
+
+  // Case 1: manifest.json deleted while latest.json remains
+  fs.unlinkSync(manifestPath);
+  const missingManifest = handleVaultWrite({ dirPath, expectedVaultId: first.vaultId, ...nextPayload });
+  assert.equal(missingManifest.ok, false);
+  assert.equal(missingManifest.code, 'vault_mismatch');
+  assert.equal(readDisk(latestPath(dirPath)), initialPayload.latestText);
+
+  // Case 2: manifest.json malformed
+  fs.writeFileSync(manifestPath, '{corrupt');
+  const corruptManifest = handleVaultWrite({ dirPath, expectedVaultId: first.vaultId, ...nextPayload });
+  assert.equal(corruptManifest.ok, false);
+  assert.equal(corruptManifest.code, 'vault_mismatch');
+
+  // Case 3: manifest.json lacks vaultId and vault:writeDir passes expectedVaultId
+  fs.writeFileSync(manifestPath, JSON.stringify({ schemaVersion: 3 }));
+  await storage.set({ [META]: { ...storage.data[META], dirPath, vaultId: first.vaultId } });
+  const blockedWriteDir = await sendMessage({ type: 'vault:writeDir', dirPath, expectedVaultId: first.vaultId });
+  assert.equal(blockedWriteDir.ok, false);
+  assert.equal(blockedWriteDir.code, 'vault_mismatch');
+  assert.equal(readDisk(latestPath(dirPath)), initialPayload.latestText);
+});
+
+test('host chunks oversized full vault envelopes even when latestRawText is null, and callNativeVault reassembles them', async () => {
+  const oversized = {
+    type: 'vault:inspect:result',
+    requestId: 'vault-1',
+    ok: true,
+    hasVault: true,
+    latestRawText: null,
+    manifest: { schemaVersion: 3, managedMarkdownFiles: Array.from({ length: 400 }, (_, i) => `file-${i}-${'x'.repeat(80)}.md`) },
+    snapshotSummaries: Array.from({ length: 15 }, (_, i) => ({ name: `2026-01-${String(i + 1).padStart(2, '0')}.json`, ok: true })),
+  };
+  const frames = buildVaultWireMessages(oversized, 'vault-1', 10 * 1024, 4 * 1024);
+  assert.ok(frames.length > 2);
+  assert.equal(frames.at(-1).chunkedEnvelope, true);
+  assert.equal(frames.at(-1).chunkCount, frames.length - 1);
+  for (const frame of frames) {
+    assert.ok(Buffer.byteLength(JSON.stringify(frame), 'utf8') < 10 * 1024);
+  }
+
+  const { context } = createRuntime({
+    chrome: {
+      storage: { local: memoryStorage({}) },
+      runtime: {
+        id: 'synthetic-extension',
+        getURL: f => `chrome-extension://synthetic-extension/${f}`,
+        getManifest: () => ({ version: EXTENSION_VERSION }),
+        onMessage: { addListener() {} },
+        connectNative() {
+          const listeners = [];
+          return {
+            onMessage: { addListener: fn => listeners.push(fn) },
+            onDisconnect: { addListener() {} },
+            disconnect() {},
+            postMessage(msg) {
+              const wireFrames = buildVaultWireMessages({ ...oversized, requestId: msg.requestId }, msg.requestId, 10 * 1024, 4 * 1024);
+              queueMicrotask(() => {
+                for (const fn of listeners) {
+                  for (const frame of wireFrames) fn(frame);
+                }
+              });
+            },
+          };
+        },
+      },
+      tabs: { query: async () => [], onUpdated: { addListener() {} } },
+    },
+    setTimeout,
+    clearTimeout,
+  });
+  source['background.js'].runInContext(context);
+  const reassembled = await vm.runInContext("callNativeVault({ type: 'vault:inspect' }, 5000)", context);
+  assert.equal(reassembled.ok, true);
+  assert.equal(reassembled.latestRawText, null);
+  assert.equal(reassembled.manifest.managedMarkdownFiles.length, 400);
+  assert.equal(reassembled.snapshotSummaries.length, 15);
+});
+
+test('colliding sanitized job IDs receive distinct Markdown filenames matching summary links', t => {
+  const dirPath = tempVaultDir(t);
+  const { Vault } = createRuntime();
+  const jobA = job('a.b', { title: '前端工程师', company: '测试科技' });
+  const jobB = job('ab', { title: '前端工程师', company: '测试科技' });
+  const payload = Vault.buildVaultWritePayload({ 'job:a.b': jobA, 'job:ab': jobB });
+
+  const filenames = payload.markdownFiles.map(file => file.filename);
+  assert.equal(filenames.length, 2);
+  assert.equal(new Set(filenames).size, 2);
+  for (const filename of filenames) {
+    const encoded = encodeURIComponent(filename);
+    assert.ok(payload.summaryMd.includes(`./${encoded})`), `summary should link to ${filename}`);
+  }
+
+  writeHostVault(dirPath, payload);
+  for (const { filename, content } of payload.markdownFiles) {
+    assert.equal(readDisk(path.join(dirPath, filename)), content);
+  }
+  assert.equal(readDisk(path.join(dirPath, '投递汇总.md')), payload.summaryMd);
 });

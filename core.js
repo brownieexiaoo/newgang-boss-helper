@@ -658,15 +658,40 @@
       const job = normalizeJobRecord(record);
       if (job) jobs.push(job);
     }
-    return jobs.sort((a, b) => b.updatedAt - a.updatedAt);
+    return jobs.sort((a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  function allocateJobMarkdownFilenames(records) {
+    const jobs = sortedJobRecords(records);
+    const filenameById = new Map();
+    const used = new Set();
+    for (const job of jobs) {
+      const preferred = jobMarkdownFilename(job);
+      const extIdx = preferred.lastIndexOf('.');
+      const stem = extIdx > 0 ? preferred.slice(0, extIdx) : preferred;
+      const ext = extIdx > 0 ? preferred.slice(extIdx) : '';
+      let candidate = preferred;
+      let serial = 2;
+      while (used.has(candidate.normalize('NFC').toLowerCase())) {
+        candidate = `${stem}-${serial++}${ext}`;
+      }
+      used.add(candidate.normalize('NFC').toLowerCase());
+      filenameById.set(job.id, candidate);
+    }
+    return filenameById;
   }
 
   function memoSummary(memo) {
     return memo.replace(/\s+/g, ' ').replace(/^(.{80}).+/u, '$1…');
   }
 
-  function renderSummaryMarkdown(records) {
+  function renderSummaryMarkdown(records, filenameById) {
     const jobs = sortedJobRecords(records);
+    const resolvedFilenames = filenameById instanceof Map
+      ? filenameById
+      : (filenameById && typeof filenameById === 'object'
+        ? new Map(Object.entries(filenameById))
+        : allocateJobMarkdownFilenames(jobs));
     const counts = Object.fromEntries(JOB_STAGES.map(({ key }) => [key, 0]));
     for (const job of jobs) counts[job.stage]++;
 
@@ -680,7 +705,8 @@
       '| 岗位 | 公司 | 薪资 | 地区 | 当前阶段 | 下一步 | 批注/笔记 | 更新时间 |',
       '| --- | --- | --- | --- | --- | --- | --- | --- |',
       ...jobs.map(job => {
-        const filename = encodeURIComponent(jobMarkdownFilename(job)).replace(/[()]/g, char => char === '(' ? '%28' : '%29');
+        const rawFilename = resolvedFilenames.get(job.id) || jobMarkdownFilename(job);
+        const filename = encodeURIComponent(rawFilename).replace(/[()]/g, char => char === '(' ? '%28' : '%29');
         const title = `[${markdownInline(job.title || '未命名岗位')}](./${filename})`;
         const notes = [`${job.annotations.length} 条批注`];
         if (job.memo) notes.push(memoSummary(job.memo));
@@ -1316,7 +1342,7 @@
     emptyTabFilter, normalizeTabFilter, countActiveFilterDimensions, hasActiveFilter, resolveTabFilter,
     parseSalaryRange, normalizeExperienceTag, normalizeDegreeTag, cardFilterReason,
     JOB_STAGES, JOB_STAGE_MAP, jobStageLabel, normalizeAnnotation, normalizeJobRecord, transitionJobStage,
-    jobMarkdownFilename, formatDateTime, renderJobMarkdown, renderSummaryMarkdown, renderSummaryCsv,
+    jobMarkdownFilename, allocateJobMarkdownFilenames, formatDateTime, renderJobMarkdown, renderSummaryMarkdown, renderSummaryCsv,
     DEMO_JOB_RECORDS, RESUME_HISTORY_KEY, VAULT_META_KEY, BACKUP_SCHEMA_VERSION, isVaultReady, isBackupKey,
     normalizeResumeHistoryRecord, normalizeResumeHistoryList, exportBackupPayload, parseBackupPayload,
     hasUserData, diffBackupState, mergeBackupPayloads, computeReplaceChanges,
