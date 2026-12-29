@@ -3140,8 +3140,17 @@
 
     const match = record?.ai?.match;
     const verdict = VERDICT_META[match?.verdict];
-    badge.className = verdict ? `pill ai-verdict-${verdict.tone}` : 'pill pill-muted is-empty';
-    badge.textContent = verdict ? verdict.label : '未诊断';
+    const hasOtherOutput = Boolean(record?.ai?.interview || record?.ai?.greetings);
+    if (verdict) {
+      badge.className = `pill ai-verdict-${verdict.tone}`;
+      badge.textContent = verdict.label;
+    } else if (hasOtherOutput) {
+      badge.className = 'pill pill-info';
+      badge.textContent = '已有分析';
+    } else {
+      badge.className = 'pill pill-muted is-empty';
+      badge.textContent = '未诊断';
+    }
 
     const output = verdict
       ? match
