@@ -2,11 +2,10 @@
   'use strict';
 
   const JOB_PREFIX = 'job:';
-  const FS_DB_NAME = 'newgang-fs-v1';
-  const FS_STORE_NAME = 'handles';
-  const FS_DIR_KEY = 'exportDir';
-  const SUMMARY_MD_FILENAME = '投递汇总.md';
-  const SUMMARY_CSV_FILENAME = '投递汇总.csv';
+  const Core = globalThis.JobCore;
+  const Vault = globalThis.JobVault;
+  const SUMMARY_MD_FILENAME = Vault.SUMMARY_MD_FILENAME;
+  const SUMMARY_CSV_FILENAME = Vault.SUMMARY_CSV_FILENAME;
 
   const STAGE_TONES = {
     saved: 'muted',
@@ -24,19 +23,42 @@
     { key: 'red', label: '雷点 / 疑问' },
   ];
 
-  const Core = globalThis.JobCore;
-
   const els = {
     totalCountPill: document.getElementById('total-count-pill'),
+    vaultMenuWrap: document.getElementById('vault-menu-wrap'),
     dirStatus: document.getElementById('dir-status'),
     dirStatusText: document.getElementById('dir-status-text'),
+    vaultMenu: document.getElementById('vault-menu'),
+    vaultMenuStatus: document.getElementById('vault-menu-status'),
+    reauthDirBtn: document.getElementById('reauth-dir-btn'),
     pickDirBtn: document.getElementById('pick-dir-btn'),
     syncDirBtn: document.getElementById('sync-dir-btn'),
+    vaultSnapshotsBtn: document.getElementById('vault-snapshots-btn'),
     downloadSummaryMdBtn: document.getElementById('download-summary-md-btn'),
     exportCsvBtn: document.getElementById('export-csv-btn'),
     exportJsonBtn: document.getElementById('export-json-btn'),
     importJsonBtn: document.getElementById('import-json-btn'),
     importJsonInput: document.getElementById('import-json-input'),
+
+    restoreUndoBanner: document.getElementById('restore-undo-banner'),
+    restoreUndoText: document.getElementById('restore-undo-text'),
+    restoreUndoBtn: document.getElementById('restore-undo-btn'),
+    restoreUndoCloseBtn: document.getElementById('restore-undo-close-btn'),
+
+    vaultGate: document.getElementById('vault-gate'),
+    vaultGateBadge: document.getElementById('vault-gate-badge'),
+    vaultGateTitle: document.getElementById('vault-gate-title'),
+    vaultGateDesc: document.getElementById('vault-gate-desc'),
+    vaultGateInstallBox: document.getElementById('vault-gate-install-box'),
+    vaultGateExtId: document.getElementById('vault-gate-ext-id'),
+    vaultGateInstallCmd: document.getElementById('vault-gate-install-cmd'),
+    vaultGateCopyCmdBtn: document.getElementById('vault-gate-copy-cmd-btn'),
+    vaultGatePrimaryBtn: document.getElementById('vault-gate-primary-btn'),
+    vaultGateSecondaryBtn: document.getElementById('vault-gate-secondary-btn'),
+    vaultGatePathBox: document.getElementById('vault-gate-path-box'),
+    vaultGatePathInput: document.getElementById('vault-gate-path-input'),
+    vaultGatePathBtn: document.getElementById('vault-gate-path-btn'),
+    vaultGateHint: document.getElementById('vault-gate-hint'),
 
     funnelFilters: document.getElementById('funnel-filters'),
     clearDemoBtn: document.getElementById('clear-demo-btn'),
@@ -101,6 +123,25 @@
     newJobCancelBtn: document.getElementById('new-job-cancel-btn'),
     newJobSubmitBtn: document.getElementById('new-job-submit-btn'),
 
+    vaultRestoreModal: document.getElementById('vault-restore-modal'),
+    vaultRestoreTitle: document.getElementById('vault-restore-title'),
+    vaultRestoreCloseBtn: document.getElementById('vault-restore-close-btn'),
+    vaultRestoreSummary: document.getElementById('vault-restore-summary'),
+    vaultRestoreDiff: document.getElementById('vault-restore-diff'),
+    vaultRestoreMergeBtn: document.getElementById('vault-restore-merge-btn'),
+    vaultRestoreReplaceBtn: document.getElementById('vault-restore-replace-btn'),
+    vaultRestoreOverwriteDirBtn: document.getElementById('vault-restore-overwrite-dir-btn'),
+    vaultRestoreCancelBtn: document.getElementById('vault-restore-cancel-btn'),
+
+    vaultSnapshotsModal: document.getElementById('vault-snapshots-modal'),
+    vaultSnapshotsTitle: document.getElementById('vault-snapshots-title'),
+    vaultSnapshotsCloseBtn: document.getElementById('vault-snapshots-close-btn'),
+    vaultSnapshotsDesc: document.getElementById('vault-snapshots-desc'),
+    vaultSnapshotsList: document.getElementById('vault-snapshots-list'),
+    vaultSnapshotsEmpty: document.getElementById('vault-snapshots-empty'),
+    vaultSnapshotsInitBtn: document.getElementById('vault-snapshots-init-btn'),
+    vaultSnapshotsCancelBtn: document.getElementById('vault-snapshots-cancel-btn'),
+
     toast: document.getElementById('toast'),
   };
 
@@ -113,15 +154,58 @@
     isDirty: false,
     newAnnotationColor: 'amber',
     newJobStage: 'saved',
-    dirHandle: null,
+    dirPath: '',
+    dirName: '',
+    vaultMeta: Vault.defaultVaultMeta(),
+    vaultResolved: false,
     syncing: false,
+    lastRollbackPayload: null,
+    pendingRestore: null,
+    pendingSnapshots: null,
   };
 
   let toastTimer = null;
+  let vaultPulseTimer = null;
 
   /* ---------- Utilities ---------- */
 
-  function showToast(message, kind = 'default') {
+  function getExtensionVersion() {
+    try {
+      return chrome.runtime?.getManifest?.()?.version || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function getExtensionId() {
+    try {
+      return chrome.runtime?.id || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function getInstallCommand() {
+    const extId = getExtensionId() || '<扩展ID>';
+    return `node native-host/install.mjs ${extId}`;
+  }
+
+  function dirNameFromPath(dirPath, fallback = '') {
+    if (fallback && String(fallback).trim()) return String(fallback).trim();
+    const cleaned = String(dirPath || '').trim().replace(/[\\/]+$/, '');
+    if (!cleaned) return '';
+    const parts = cleaned.split(/[\\/]/);
+    return parts[parts.length - 1] || cleaned;
+  }
+
+  function setVaultMeta(meta) {
+    state.vaultMeta = { ...Vault.defaultVaultMeta(), ...(meta || {}) };
+    state.dirPath = String(state.vaultMeta.dirPath || '').trim();
+    state.dirName = String(state.vaultMeta.dirName || '').trim();
+    return state.vaultMeta;
+  }
+
+  function showToast(message, kind = 'default', durationMs = null) {
     if (!els.toast) return;
     if (toastTimer) {
       clearTimeout(toastTimer);
@@ -132,10 +216,11 @@
     if (kind === 'error') els.toast.classList.add('is-error');
     if (kind === 'ok') els.toast.classList.add('is-ok');
     els.toast.hidden = false;
+    const timeout = durationMs ?? (kind === 'error' ? 4200 : 2800);
     toastTimer = setTimeout(() => {
       els.toast.hidden = true;
       toastTimer = null;
-    }, kind === 'error' ? 4200 : 2800);
+    }, timeout);
   }
 
   function safeHttpUrl(raw) {
@@ -165,6 +250,18 @@
   function colorLabel(color) {
     const found = ANNOTATION_COLORS.find(item => item.key === color);
     return found ? found.label : '重点';
+  }
+
+  function isVaultHash() {
+    return (window.location.hash || '').trim().toLowerCase() === '#vault';
+  }
+
+  function formatTimeHHmm(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    const date = new Date(ts);
+    if (!Number.isFinite(date.getTime())) return '';
+    const pad = value => String(value).padStart(2, '0');
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
   function parseHashJobId() {
@@ -239,6 +336,10 @@
   }
 
   async function saveJobRecord(record) {
+    if (!isVaultReady(state.vaultMeta)) {
+      showToast('请先完成本机桥接与目录绑定后再保存数据', 'error');
+      return null;
+    }
     const normalized = Core.normalizeJobRecord(record, record?.id);
     if (!normalized) return null;
     await chrome.storage.local.set({ [`${JOB_PREFIX}${normalized.id}`]: normalized });
@@ -249,172 +350,1450 @@
 
   async function removeJobRecord(id) {
     if (!id) return;
+    if (!isVaultReady(state.vaultMeta)) {
+      showToast('请先完成本机桥接与目录绑定后再修改数据', 'error');
+      return;
+    }
     await chrome.storage.local.remove(`${JOB_PREFIX}${id}`);
     state.recordsById.delete(id);
     rebuildSortedRecords();
   }
 
-  /* ---------- IndexedDB for FileSystemDirectoryHandle ---------- */
+  /* ---------- Local Vault (Native Host via background.js) & Restore Flow ---------- */
 
-  function openFsDb() {
-    return new Promise((resolve, reject) => {
-      if (!('indexedDB' in window)) {
-        reject(new Error('IndexedDB unavailable'));
-        return;
-      }
-      const req = window.indexedDB.open(FS_DB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(FS_STORE_NAME)) {
-          db.createObjectStore(FS_STORE_NAME);
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
-    });
+  function sendMessageWithTimeout(payload, timeoutMs = 2000) {
+    if (!chrome.runtime?.sendMessage) return Promise.resolve(null);
+    return Promise.race([
+      chrome.runtime.sendMessage(payload).catch(() => null),
+      new Promise(resolve => setTimeout(() => resolve(null), timeoutMs)),
+    ]);
   }
 
-  async function loadSavedDirHandle() {
-    try {
-      const db = await openFsDb();
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(FS_STORE_NAME, 'readonly');
-        const store = tx.objectStore(FS_STORE_NAME);
-        const req = store.get(FS_DIR_KEY);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => reject(req.error);
-        tx.oncomplete = () => db.close();
-      });
-    } catch {
-      return null;
-    }
+  async function sendVaultPausedMessage(paused, timeoutMs = 5000) {
+    if (!chrome.runtime?.sendMessage) return { ok: true };
+    return sendMessageWithTimeout({ type: 'vault:setPaused', paused: Boolean(paused) }, timeoutMs);
   }
 
-  async function saveDirHandle(handle) {
-    const db = await openFsDb();
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(FS_STORE_NAME, 'readwrite');
-      const store = tx.objectStore(FS_STORE_NAME);
-      const req = store.put(handle, FS_DIR_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-      tx.oncomplete = () => db.close();
-    });
-  }
-
-  function renderDirStatus() {
-    if (state.dirHandle && state.dirHandle.name) {
-      els.dirStatus.classList.add('is-bound');
-      els.dirStatusText.textContent = `已绑定：${state.dirHandle.name}`;
-      els.dirStatus.title = `当前绑定目录：${state.dirHandle.name}`;
-    } else {
-      els.dirStatus.classList.remove('is-bound');
-      els.dirStatusText.textContent = '未绑定目录';
-      els.dirStatus.title = '尚未绑定本地同步目录';
+  async function setBackgroundSyncPaused(paused) {
+    if (!paused) {
+      setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, { syncPaused: false, syncPausedAt: 0 }));
+      await sendVaultPausedMessage(false, 2000);
+      return true;
     }
-  }
-
-  async function pickDirectoryHandle() {
-    if (typeof window.showDirectoryPicker !== 'function') {
-      showToast('当前浏览器不支持本地目录 API，请使用右侧「汇总 .md / 导出 .csv」', 'error');
-      return null;
-    }
-    try {
-      const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
-      state.dirHandle = handle;
-      try {
-        await saveDirHandle(handle);
-      } catch {
-        // Keep handle in memory even if IndexedDB persistence fails
-      }
-      renderDirStatus();
-      return handle;
-    } catch (err) {
-      if (err && err.name === 'AbortError') return null;
-      showToast(`选择目录失败：${err?.message || '请重试或改用直接下载'}`, 'error');
-      return null;
-    }
-  }
-
-  async function ensureDirWritePermission(handle) {
-    const opts = { mode: 'readwrite' };
-    if (typeof handle.queryPermission === 'function') {
-      const current = await handle.queryPermission(opts);
-      if (current === 'granted') return true;
-    }
-    if (typeof handle.requestPermission === 'function') {
-      const requested = await handle.requestPermission(opts);
-      return requested === 'granted';
+    setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+      syncPaused: true,
+      syncPausedAt: Date.now(),
+    }));
+    const ack = await sendVaultPausedMessage(true, 5000);
+    if (!ack?.ok) {
+      setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, { syncPaused: false, syncPausedAt: 0 }));
+      await sendVaultPausedMessage(false, 2000);
+      return false;
     }
     return true;
   }
 
-  async function writeTextFile(dirHandle, filename, content) {
-    const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-    const writable = await fileHandle.createWritable();
-    await writable.write(content);
-    await writable.close();
+  function showRestoreUndoBanner(message) {
+    els.restoreUndoText.textContent = message;
+    els.restoreUndoBanner.hidden = false;
+  }
+
+  function hideRestoreUndoBanner() {
+    els.restoreUndoBanner.hidden = true;
+    els.restoreUndoText.textContent = '';
+  }
+
+  async function reloadDashboardFromStorage() {
+    await loadAllJobs();
+    setDirty(false);
+    if (state.selectedId && !state.recordsById.has(state.selectedId)) {
+      state.selectedId = null;
+    }
+    if (!state.selectedId && state.records.length > 0) {
+      state.selectedId = state.records[0].id;
+    }
+    if (!isVaultHash()) {
+      setHashJobId(state.selectedId);
+    }
+    renderHeaderCount();
+    renderFunnelStrip();
+    renderRecordsList();
+    renderEditor(getActiveRecord());
+  }
+
+  function openVaultMenu() {
+    if (!els.vaultMenu || !els.dirStatus) return;
+    els.vaultMenu.hidden = false;
+    els.dirStatus.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeVaultMenu() {
+    if (!els.vaultMenu || !els.dirStatus) return;
+    els.vaultMenu.hidden = true;
+    els.dirStatus.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleVaultMenu() {
+    if (!els.vaultMenu) return;
+    if (els.vaultMenu.hidden) {
+      openVaultMenu();
+    } else {
+      closeVaultMenu();
+    }
+  }
+
+  function setVaultMenuStatus(text, tone = '') {
+    if (!els.vaultMenuStatus) return;
+    els.vaultMenuStatus.textContent = text;
+    if (tone) {
+      els.vaultMenuStatus.dataset.tone = tone;
+    } else {
+      delete els.vaultMenuStatus.dataset.tone;
+    }
+  }
+
+  function isVaultReady(meta) {
+    return Boolean(
+      meta &&
+      meta.permissionState === 'granted' &&
+      String(meta.dirPath || '').trim() &&
+      String(meta.dirName || '').trim()
+    );
+  }
+
+  function renderVaultGate() {
+    if (!state.vaultResolved || !els.vaultGate) return;
+
+    const meta = state.vaultMeta || Vault.defaultVaultMeta();
+
+    if (isVaultReady(meta)) {
+      document.body.dataset.vaultGate = 'ready';
+      els.vaultGate.hidden = true;
+      delete els.vaultGate.dataset.gateState;
+      return;
+    }
+
+    const dirName = state.dirName || dirNameFromPath(state.dirPath);
+    const perm = meta.permissionState || 'bridge_missing';
+
+    document.body.dataset.vaultGate = 'gated';
+    els.vaultGate.hidden = false;
+    closeVaultMenu();
+    if (els.newJobModal && !els.newJobModal.hidden) {
+      els.newJobModal.hidden = true;
+    }
+    if (els.editorDeleteConfirm && !els.editorDeleteConfirm.hidden) {
+      els.editorDeleteConfirm.hidden = true;
+    }
+
+    els.vaultGatePrimaryBtn.disabled = false;
+
+    if (perm === 'bridge_missing') {
+      els.vaultGate.dataset.gateState = 'bridge_missing';
+      els.vaultGateBadge.textContent = '第 1 步 · 安装本机桥接';
+      els.vaultGateTitle.textContent = '先连接本机存储桥接，关闭页面不断开';
+      els.vaultGateDesc.textContent =
+        '由于浏览器关闭扩展页后会收回文件夹权限，新岗通过本机按需桥接（写完即退、零后台常驻）实现持续自动落盘。请在终端运行下方命令一次，然后点击重新检测。';
+      els.vaultGateExtId.textContent = getExtensionId() || '<扩展ID>';
+      els.vaultGateInstallCmd.textContent = getInstallCommand();
+      els.vaultGateInstallBox.hidden = false;
+      els.vaultGatePathBox.hidden = true;
+      els.vaultGatePrimaryBtn.textContent = '我已安装，重新检测';
+      els.vaultGateSecondaryBtn.hidden = true;
+      els.vaultGateHint.textContent =
+        '需先在项目目录终端执行上述安装命令（macOS / Linux，需本机已安装 Node.js）；重装或更换扩展 ID 时重新执行一次即可。';
+      return;
+    }
+
+    if (perm === 'conflict_empty_local') {
+      els.vaultGate.dataset.gateState = 'conflict_empty_local';
+      els.vaultGateBadge.textContent = '发现已有金库备份';
+      els.vaultGateTitle.textContent = '本地目录已有新岗数据';
+      els.vaultGateDesc.textContent =
+        '检测到本机数据为空但目录已有完整金库快照，已暂停自动写入以防覆盖。';
+      els.vaultGateInstallBox.hidden = true;
+      els.vaultGatePathBox.hidden = true;
+      els.vaultGatePrimaryBtn.textContent = '检测并恢复目录数据';
+      els.vaultGateSecondaryBtn.textContent = '更换其他目录';
+      els.vaultGateSecondaryBtn.hidden = false;
+      els.vaultGateHint.textContent = dirName
+        ? `当前绑定目录：「${dirName}」。恢复前会自动校验目录快照并保留回滚能力，不会覆盖目录已有数据。`
+        : '恢复前会自动校验目录快照并保留回滚能力，不会覆盖目录已有数据。';
+      return;
+    }
+
+    if (perm === 'missing_dir' || perm === 'io_error') {
+      els.vaultGate.dataset.gateState = 'error';
+      els.vaultGateBadge.textContent = '目录不可访问';
+      els.vaultGateTitle.textContent = '本地数据目录已移动或不可访问';
+      els.vaultGateDesc.textContent = meta.lastError || '原目录无法访问，请重新选择数据目录。';
+      els.vaultGateInstallBox.hidden = true;
+      els.vaultGatePathBox.hidden = false;
+      els.vaultGatePrimaryBtn.textContent = '重新选择数据目录';
+      els.vaultGateSecondaryBtn.hidden = true;
+      els.vaultGateHint.textContent =
+        '如果原目录仅被移动了位置，重新选中或粘贴新路径即可自动恢复全部历史数据。';
+      return;
+    }
+
+    els.vaultGate.dataset.gateState = 'unbound';
+    els.vaultGateBadge.textContent = '第 2 步 · 绑定数据目录';
+    els.vaultGateTitle.textContent = '选择本地数据目录，开启自动落盘';
+    els.vaultGateDesc.textContent =
+      '选定本机文件夹后，所有筛岗配置、岗位档案、JD 批注与全量简历历史都会自动落盘；换机或重装时重新选择同一目录即可自动恢复。';
+    els.vaultGateInstallBox.hidden = true;
+    els.vaultGatePathBox.hidden = false;
+    els.vaultGatePrimaryBtn.textContent = '选择本地数据目录';
+    els.vaultGateSecondaryBtn.hidden = true;
+    els.vaultGateHint.textContent =
+      '点击上方按钮将唤起系统文件夹选择器；也可直接在下方粘贴本机绝对路径（支持 ~/ 开头）。';
+  }
+
+  function renderDirStatus() {
+    renderVaultGate();
+
+    const meta = state.vaultMeta || Vault.defaultVaultMeta();
+    const hasDir = Boolean(state.dirPath);
+    const dirName = state.dirName || dirNameFromPath(state.dirPath);
+    const perm = meta.permissionState || 'bridge_missing';
+
+    els.dirStatus.classList.remove('is-bound', 'is-dirty', 'is-warn', 'is-error');
+    els.reauthDirBtn.hidden = true;
+    els.reauthDirBtn.textContent = '检查并恢复';
+    els.vaultSnapshotsBtn.hidden = !hasDir || perm === 'bridge_missing' || perm === 'unbound' || perm === 'missing_dir';
+
+    if (perm === 'bridge_missing') {
+      els.dirStatus.classList.add('is-error');
+      els.dirStatusText.textContent = '未连接本机桥接';
+      els.dirStatus.title = meta.lastError || '尚未连接本机存储桥接，请先完成第 1 步安装';
+      setVaultMenuStatus(meta.lastError || '本机存储桥接未连接', 'error');
+      els.vaultSnapshotsBtn.hidden = true;
+      return;
+    }
+
+    if (perm === 'unbound' || !hasDir) {
+      els.dirStatusText.textContent = '未绑定目录';
+      els.dirStatus.title = '尚未绑定本地数据目录，点击打开金库与导出菜单';
+      setVaultMenuStatus('尚未绑定本地目录');
+      els.vaultSnapshotsBtn.hidden = true;
+      return;
+    }
+
+    if (perm === 'conflict_empty_local') {
+      els.dirStatus.classList.add('is-warn');
+      els.dirStatusText.textContent = dirName ? `${dirName} · 待恢复` : '目录有备份 · 待恢复';
+      els.dirStatus.title = dirName
+        ? `本机暂无用户数据，但目录「${dirName}」存有备份；自动落盘已暂停以防覆盖，请点击恢复`
+        : '本机暂无用户数据，但目录存有备份；自动落盘已暂停以防覆盖，请点击恢复';
+      setVaultMenuStatus(
+        dirName ? `「${dirName}」存在已有备份 · 自动写入已暂停` : '本地目录存在已有备份 · 自动写入已暂停',
+        'warn'
+      );
+      els.reauthDirBtn.textContent = '检查并恢复';
+      els.reauthDirBtn.hidden = !hasDir;
+      return;
+    }
+
+    if (perm === 'missing_dir') {
+      els.dirStatus.classList.add('is-error');
+      els.dirStatusText.textContent = dirName ? `${dirName} · 目录失效` : '目录已失效';
+      els.dirStatus.title = meta.lastError || '原绑定目录已移动或不可访问，请重新选择数据目录';
+      setVaultMenuStatus(
+        dirName
+          ? `「${dirName}」不可访问：${meta.lastError || '目录已移动或删除'}`
+          : (meta.lastError || '原绑定目录已移动或删除'),
+        'error'
+      );
+      els.vaultSnapshotsBtn.hidden = true;
+      return;
+    }
+
+    if (perm === 'io_error') {
+      els.dirStatus.classList.add('is-error');
+      els.dirStatusText.textContent = dirName ? `${dirName} · 落盘异常` : '目录落盘异常';
+      els.dirStatus.title = meta.lastError
+        ? `自动落盘出错：${meta.lastError}`
+        : '写入本地目录失败，可点击「立即同步一次」重试';
+      setVaultMenuStatus(
+        meta.lastError
+          ? `「${dirName || '本地目录'}」异常：${meta.lastError}`
+          : `「${dirName || '本地目录'}」写入失败，可立即同步重试`,
+        'error'
+      );
+      return;
+    }
+
+    if (meta.dirty) {
+      els.dirStatus.classList.add('is-dirty');
+      els.dirStatusText.textContent = dirName ? `${dirName} · 待同步` : '有未落盘变更';
+      els.dirStatus.title = `目录「${state.dirPath || dirName}」有未落盘变更，后台即将自动同步，也可点击立即同步`;
+      const lastFull = meta.lastSyncedAt ? Core.formatDateTime(meta.lastSyncedAt) : '';
+      setVaultMenuStatus(
+        dirName
+          ? (lastFull ? `「${dirName}」待同步 · 上次 ${lastFull}` : `「${dirName}」有未落盘变更`)
+          : (lastFull ? `待同步 · 上次 ${lastFull}` : '有未落盘变更')
+      );
+      return;
+    }
+
+    els.dirStatus.classList.add('is-bound');
+    const hhmm = formatTimeHHmm(meta.lastSyncedAt);
+    if (hhmm) {
+      const fullTime = Core.formatDateTime(meta.lastSyncedAt);
+      els.dirStatusText.textContent = dirName ? `${dirName} · ${hhmm}` : `已同步 · ${hhmm}`;
+      els.dirStatus.title = `已自动落盘到「${state.dirPath || dirName}」（最近同步：${fullTime}）`;
+      setVaultMenuStatus(dirName ? `「${dirName}」· ${fullTime}` : `最近同步 · ${fullTime}`);
+    } else {
+      els.dirStatusText.textContent = dirName ? `${dirName} · 自动落盘` : '自动落盘中';
+      els.dirStatus.title = `已绑定本地数据目录「${state.dirPath || dirName}」`;
+      setVaultMenuStatus(dirName ? `「${dirName}」· 自动落盘中` : '自动落盘中');
+    }
+  }
+
+  function handleVaultHashFocus() {
+    if (!isVaultHash()) return;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!isVaultReady(state.vaultMeta)) {
+      setTimeout(() => {
+        if (els.vaultGatePrimaryBtn && !els.vaultGatePrimaryBtn.disabled) {
+          els.vaultGatePrimaryBtn.focus();
+        }
+      }, 60);
+      return;
+    }
+    if (els.dirStatus) {
+      els.dirStatus.classList.remove('is-vault-highlight');
+      void els.dirStatus.offsetWidth;
+      els.dirStatus.classList.add('is-vault-highlight');
+      if (vaultPulseTimer) clearTimeout(vaultPulseTimer);
+      vaultPulseTimer = setTimeout(() => {
+        els.dirStatus.classList.remove('is-vault-highlight');
+        vaultPulseTimer = null;
+      }, 1700);
+      setTimeout(() => {
+        els.dirStatus.focus();
+      }, 60);
+    }
+  }
+
+  function mapNativeErrorToPermissionState(res) {
+    const code = res?.state || res?.code || '';
+    if (code === 'bridge_missing') return 'bridge_missing';
+    if (code === 'missing_dir' || code === 'not_writable') return 'missing_dir';
+    if (code === 'conflict_empty_local') return 'conflict_empty_local';
+    return 'io_error';
+  }
+
+  async function handleNativeVaultError(res, fallbackMsg, { updateMeta = true } = {}) {
+    if (res?.code === 'cancelled') return;
+    const msg = res?.message || res?.error || (res === null ? '本机桥接响应超时，请确认桥接状态后重试' : fallbackMsg);
+    const nextState = mapNativeErrorToPermissionState(res);
+
+    if (updateMeta) {
+      if (nextState === 'bridge_missing') {
+        setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+          permissionState: 'bridge_missing',
+          bridgeAvailable: false,
+          bridgeVersion: '',
+          lastError: msg,
+        }));
+      } else if (nextState === 'missing_dir') {
+        setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+          permissionState: 'missing_dir',
+          lastError: msg,
+        }));
+      } else if (nextState === 'conflict_empty_local') {
+        setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+          permissionState: 'conflict_empty_local',
+          lastError: msg,
+        }));
+      } else if (state.dirPath) {
+        setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+          permissionState: 'io_error',
+          lastError: msg,
+        }));
+      }
+      renderDirStatus();
+    }
+
+    showToast(msg === fallbackMsg ? msg : `${fallbackMsg}：${msg}`, 'error', 4600);
+  }
+
+  async function flushDraftIfDirty() {
+    if (state.isDirty && getActiveRecord()) {
+      await persistActiveEditorEdits(true);
+    }
+  }
+
+  async function writeVaultAndFinalizeMeta(dirPath, options = {}) {
+    const res = await sendMessageWithTimeout(
+      { type: 'vault:writeDir', dirPath, forceDailySnapshot: Boolean(options.forceDailySnapshot) },
+      25000
+    );
+    if (!res?.ok) {
+      const err = new Error(res?.message || res?.error || '写入本地金库失败');
+      err.vaultResponse = res;
+      throw err;
+    }
+    if (res.meta && typeof res.meta === 'object') {
+      setVaultMeta(res.meta);
+    } else {
+      setVaultMeta(await Vault.readVaultMeta(chrome.storage.local));
+    }
+    return { writeRes: res };
+  }
+
+  async function writePreRestoreToDir(dirPath, allStorage) {
+    if (!dirPath) {
+      const err = new Error('未指定本地目录');
+      err.vaultResponse = { ok: false, code: 'missing_dir', message: '未指定本地目录' };
+      throw err;
+    }
+    const res = await sendMessageWithTimeout(
+      { type: 'vault:writePreRestore', dirPath, allStorage },
+      20000
+    );
+    if (!res?.ok) {
+      const err = new Error(res?.message || res?.error || '保存恢复前备份快照失败');
+      err.vaultResponse = res;
+      throw err;
+    }
+    return res;
   }
 
   async function syncToLocalFolder() {
     if (state.syncing) return;
 
-    if (typeof window.showDirectoryPicker !== 'function') {
-      showToast('当前浏览器不支持本地目录同步，请使用右侧「汇总 .md / 导出 .csv」', 'error');
+    if (state.vaultMeta?.permissionState === 'bridge_missing') {
+      showToast('尚未连接本机存储桥接，请先完成第 1 步安装', 'error');
+      renderDirStatus();
+      return;
+    }
+
+    if (!state.dirPath) {
+      await handlePickDirectoryFlow();
+      return;
+    }
+
+    if (state.vaultMeta?.permissionState === 'conflict_empty_local') {
+      await inspectAndBindDirectory(state.dirPath, { fromEmptyLocalConflict: true });
       return;
     }
 
     state.syncing = true;
     els.syncDirBtn.disabled = true;
-    const prevLabel = els.syncDirBtn.textContent;
     els.syncDirBtn.textContent = '同步中…';
 
     try {
-      if (state.isDirty && getActiveRecord()) {
-        await persistActiveEditorEdits(true);
-      }
+      await flushDraftIfDirty();
+      const res = await sendMessageWithTimeout({ type: 'vault:syncNow' }, 25000);
+      setVaultMeta(await Vault.readVaultMeta(chrome.storage.local));
+      renderDirStatus();
 
-      let handle = state.dirHandle;
-      if (!handle) {
-        handle = await pickDirectoryHandle();
-        if (!handle) return;
-      }
-
-      let granted = false;
-      try {
-        granted = await ensureDirWritePermission(handle);
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-        throw err;
-      }
-
-      if (!granted) {
-        showToast('未获得本地文件夹写入权限，请重新授权或使用右侧直接下载', 'error');
+      if (!res?.ok) {
+        if (res?.state === 'conflict_empty_local') {
+          showToast('检测到目录存在未合并的金库备份，已暂停覆盖，请确认恢复', 'error', 4600);
+          return;
+        }
+        if (res?.skipped) {
+          showToast('当前暂停同步中，请先完成弹窗确认后再试', 'error');
+          return;
+        }
+        await handleNativeVaultError(res, '同步失败', { updateMeta: false });
         return;
       }
 
-      const records = [...state.records];
-      for (const rec of records) {
-        const filename = Core.jobMarkdownFilename(rec);
-        const markdown = Core.renderJobMarkdown(rec);
-        await writeTextFile(handle, filename, markdown);
-      }
-
-      await writeTextFile(handle, SUMMARY_MD_FILENAME, Core.renderSummaryMarkdown(records));
-      await writeTextFile(handle, SUMMARY_CSV_FILENAME, Core.renderSummaryCsv(records));
-
-      showToast(`已同步 ${records.length} 篇岗位文档及汇总表到「${handle.name}」`, 'ok');
+      const jobsCount = res.counts?.jobs ?? state.records.length;
+      const resumeCount = res.counts?.resumeHistory ?? 0;
+      const dirLabel = state.dirName || dirNameFromPath(state.dirPath) || '本地目录';
+      showToast(
+        `已同步全量数据到「${dirLabel}」（${jobsCount} 条岗位、${resumeCount} 条简历历史及全部配置）`,
+        'ok',
+        3600
+      );
     } catch (err) {
-      if (err && err.name === 'AbortError') return;
-      if (err && (err.name === 'NotFoundError' || err.name === 'NotAllowedError')) {
-        showToast('目录不可访问或权限已失效，请重新点击「选择文件夹」或使用直接下载', 'error');
-      } else {
-        showToast(`同步失败：${err?.message || '未知错误'}，可改用右侧直接下载`, 'error');
-      }
+      showToast(`同步失败：${err?.message || '未知错误'}`, 'error');
     } finally {
       state.syncing = false;
       els.syncDirBtn.disabled = false;
-      els.syncDirBtn.textContent = prevLabel;
+      els.syncDirBtn.textContent = '立即同步一次';
+    }
+  }
+
+  /* ---------- Vault Restore Diff Modal ---------- */
+
+  function createDiffCountCard(title, subtitle, counts, isIncoming = false) {
+    const card = document.createElement('div');
+    card.className = `vault-diff-card${isIncoming ? ' is-incoming' : ''}`;
+
+    const head = document.createElement('div');
+    head.className = 'vault-diff-card-head';
+
+    const titleEl = document.createElement('span');
+    titleEl.className = 'vault-diff-card-title';
+    titleEl.textContent = title;
+    head.appendChild(titleEl);
+
+    if (subtitle) {
+      const subEl = document.createElement('span');
+      subEl.className = 'vault-diff-card-sub';
+      subEl.textContent = subtitle;
+      head.appendChild(subEl);
+    }
+    card.appendChild(head);
+
+    const grid = document.createElement('div');
+    grid.className = 'vault-diff-metrics';
+    const rows = [
+      ['岗位档案', `${counts?.jobs ?? 0} 条`],
+      ['简历历史', `${counts?.resumeHistory ?? 0} 条`],
+      ['筛选配置', `${counts?.settings ?? 0} 项`],
+      ['已看 / 隐藏', `${counts?.seen ?? 0} / ${counts?.hidden ?? 0}`],
+    ];
+    for (const [label, value] of rows) {
+      const row = document.createElement('div');
+      row.className = 'vault-diff-metric';
+      const labelEl = document.createElement('span');
+      labelEl.className = 'vault-diff-metric-label';
+      labelEl.textContent = label;
+      const valueEl = document.createElement('span');
+      valueEl.className = 'vault-diff-metric-value';
+      valueEl.textContent = value;
+      row.append(labelEl, valueEl);
+      grid.appendChild(row);
+    }
+    card.appendChild(grid);
+    return card;
+  }
+
+  function createDeltaChip(text, tone = '') {
+    const chip = document.createElement('span');
+    chip.className = `vault-delta-chip${tone ? ` is-${tone}` : ''}`;
+    chip.textContent = text;
+    return chip;
+  }
+
+  function renderVaultRestoreDiff(pending) {
+    const { diff, source, sourceLabel, incomingExportedAt } = pending;
+    const incomingTitle = source === 'json'
+      ? '待导入 JSON 备份'
+      : (source === 'snapshot' ? '选中的历史快照' : '目录金库快照');
+    const incomingTime = incomingExportedAt ? Core.formatDateTime(incomingExportedAt) : sourceLabel;
+
+    const frag = document.createDocumentFragment();
+    frag.appendChild(createDiffCountCard('当前本机数据', '浏览器本地', diff.localCounts, false));
+    frag.appendChild(createDiffCountCard(incomingTitle, incomingTime, diff.incomingCounts, true));
+
+    const summaryCard = document.createElement('div');
+    summaryCard.className = 'vault-diff-card is-full';
+
+    const head = document.createElement('div');
+    head.className = 'vault-diff-card-head';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'vault-diff-card-title';
+    titleEl.textContent = '差异明细与合并预览';
+    head.appendChild(titleEl);
+    summaryCard.appendChild(head);
+
+    const chips = document.createElement('div');
+    chips.className = 'vault-diff-chips';
+    chips.appendChild(createDeltaChip(`新增岗位 +${diff.jobs.added}`, diff.jobs.added > 0 ? 'added' : ''));
+    chips.appendChild(createDeltaChip(`更新岗位 ${diff.jobs.updated}`, diff.jobs.updated > 0 ? 'info' : ''));
+    if (diff.jobs.localNewer > 0) {
+      chips.appendChild(createDeltaChip(`本机较新（冲突）${diff.jobs.localNewer}`, 'warn'));
+    }
+    if (diff.jobs.removedOnReplace > 0) {
+      chips.appendChild(createDeltaChip(`覆盖本机将移除独有岗位 ${diff.jobs.removedOnReplace}`, 'danger'));
+    }
+    chips.appendChild(
+      createDeltaChip(`新增简历历史 +${diff.resumeHistory.added}`, diff.resumeHistory.added > 0 ? 'added' : '')
+    );
+    if (diff.seenAdded > 0 || diff.hiddenAdded > 0) {
+      chips.appendChild(createDeltaChip(`新增已看/隐藏 +${diff.seenAdded} / +${diff.hiddenAdded}`, 'info'));
+    }
+    chips.appendChild(
+      createDeltaChip(`配置差异 ${diff.settingsChanged} 项`, diff.settingsChanged > 0 ? 'warn' : '')
+    );
+    summaryCard.appendChild(chips);
+
+    const note = document.createElement('p');
+    note.className = 'vault-diff-note';
+    note.textContent =
+      '智能合并会保留双端全部岗位与简历历史；同岗位以更新时间较新者为主体，并自动去重合并 JD 批注与流程时间线。';
+    summaryCard.appendChild(note);
+
+    frag.appendChild(summaryCard);
+    els.vaultRestoreDiff.replaceChildren(frag);
+  }
+
+  function setVaultRestoreModalBusy(busy) {
+    els.vaultRestoreMergeBtn.disabled = busy;
+    els.vaultRestoreReplaceBtn.disabled = busy;
+    els.vaultRestoreOverwriteDirBtn.disabled = busy;
+    els.vaultRestoreCancelBtn.disabled = busy;
+    els.vaultRestoreCloseBtn.disabled = busy;
+  }
+
+  function openVaultRestoreModal(pending) {
+    state.pendingRestore = pending;
+    const isJson = pending.source === 'json';
+    const isSnapshot = pending.source === 'snapshot';
+
+    if (isJson) {
+      els.vaultRestoreTitle.textContent = '导入 JSON 备份前确认';
+      els.vaultRestoreSummary.textContent =
+        `备份文件「${pending.sourceLabel}」与本机现有数据存在重叠。请选择合并或覆盖方式（操作后支持顶部一键撤销）：`;
+      els.vaultRestoreMergeBtn.hidden = false;
+      els.vaultRestoreMergeBtn.textContent = state.dirPath ? '智能合并并同步目录（推荐）' : '智能合并（推荐）';
+      els.vaultRestoreReplaceBtn.textContent = '以备份覆盖本机';
+      els.vaultRestoreOverwriteDirBtn.hidden = true;
+    } else if (isSnapshot) {
+      els.vaultRestoreTitle.textContent = '从历史快照恢复前确认';
+      els.vaultRestoreSummary.textContent =
+        `即将从历史快照「${pending.sourceLabel}」恢复数据。本机当前已有数据，恢复前会自动保存回滚点并支持一键撤销：`;
+      els.vaultRestoreMergeBtn.hidden = false;
+      els.vaultRestoreMergeBtn.textContent = '智能合并并开启自动落盘（推荐）';
+      els.vaultRestoreReplaceBtn.textContent = '以目录覆盖本机';
+      els.vaultRestoreOverwriteDirBtn.hidden = true;
+    } else if (pending.emptyLocalConflict) {
+      els.vaultRestoreTitle.textContent = '本机为空，但目录已有金库备份';
+      els.vaultRestoreSummary.textContent =
+        `目录「${pending.sourceLabel}」中存有历史备份，而当前浏览器没有用户数据。可直接从目录恢复，或在备份原快照后保留当前空状态：`;
+      els.vaultRestoreMergeBtn.hidden = true;
+      els.vaultRestoreReplaceBtn.textContent = '从目录恢复全部数据（推荐）';
+      els.vaultRestoreOverwriteDirBtn.textContent = '保留当前空状态并清空目录（先备份原快照）';
+      els.vaultRestoreOverwriteDirBtn.hidden = false;
+    } else {
+      els.vaultRestoreTitle.textContent = '检测到已有本地数据金库';
+      els.vaultRestoreSummary.textContent =
+        `目录「${pending.sourceLabel}」已存有历史数据，且当前浏览器本地也有数据。请选择如何处理（恢复前会自动留存回滚点）：`;
+      els.vaultRestoreMergeBtn.hidden = false;
+      els.vaultRestoreMergeBtn.textContent = '智能合并并开启自动落盘（推荐）';
+      els.vaultRestoreReplaceBtn.textContent = '以目录覆盖本机';
+      els.vaultRestoreOverwriteDirBtn.textContent = '以本机覆盖目录';
+      els.vaultRestoreOverwriteDirBtn.hidden = false;
+    }
+
+    renderVaultRestoreDiff(pending);
+    setVaultRestoreModalBusy(false);
+    els.vaultRestoreModal.hidden = false;
+    setTimeout(() => (els.vaultRestoreMergeBtn.hidden ? els.vaultRestoreReplaceBtn : els.vaultRestoreMergeBtn).focus(), 0);
+  }
+
+  function closeVaultRestoreModal() {
+    els.vaultRestoreModal.hidden = true;
+    state.pendingRestore = null;
+    setVaultRestoreModalBusy(false);
+  }
+
+  async function handleCancelVaultRestore() {
+    const pending = state.pendingRestore;
+    closeVaultRestoreModal();
+    if (pending?.pauseOnCancel) {
+      await setBackgroundSyncPaused(false);
+    }
+  }
+
+  async function executeVaultRestoreChoice(action) {
+    const pending = state.pendingRestore;
+    if (!pending) return;
+
+    setVaultRestoreModalBusy(true);
+    const extensionVersion = getExtensionVersion();
+
+    try {
+      await flushDraftIfDirty();
+      const localAll = await chrome.storage.local.get(null);
+
+      if (action === 'overwrite_dir') {
+        if (!pending.dirPath) return;
+        const preRestoreSource = pending.incomingData || localAll;
+        await writePreRestoreToDir(pending.dirPath, preRestoreSource);
+        await writeVaultAndFinalizeMeta(pending.dirPath);
+        closeVaultRestoreModal();
+        renderDirStatus();
+        const dirLabel = dirNameFromPath(pending.dirPath, pending.dirName);
+        showToast(`已以本机数据覆盖「${dirLabel}」（原目录快照已备份至 snapshots）`, 'ok', 4200);
+        return;
+      }
+
+      const mode = action === 'merge' ? 'merge' : 'replace';
+      const prevDirPath = state.dirPath;
+      const isCrossDirSwitch = Boolean(pending.dirPath && prevDirPath && pending.dirPath !== prevDirPath);
+
+      // Always write a pre-restore snapshot of local state before applying restore when directory is available.
+      // When switching from dir A to dir B with 'replace', save dir A's local data in dir A instead of polluting dir B.
+      if (mode === 'replace' && isCrossDirSwitch) {
+        if (isVaultReady(state.vaultMeta)) {
+          await writePreRestoreToDir(prevDirPath, localAll);
+        } else {
+          try {
+            await writePreRestoreToDir(prevDirPath, localAll);
+          } catch {
+            // Previous directory is already inaccessible; avoid polluting the new directory with old data
+          }
+        }
+      } else {
+        const preRestoreDirPath = pending.dirPath || (isVaultReady(state.vaultMeta) ? state.dirPath : '');
+        if (preRestoreDirPath) {
+          await writePreRestoreToDir(preRestoreDirPath, localAll);
+        }
+      }
+
+      // Re-read local storage right after pre-restore snapshot so concurrent edits/parses are not dropped,
+      // and pre-bind the target directory path before mutating local data when switching directories.
+      const freshLocalAll = await chrome.storage.local.get(null);
+      if (isCrossDirSwitch) {
+        const targetDirName = dirNameFromPath(pending.dirPath, pending.dirName);
+        setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+          dirPath: pending.dirPath,
+          dirName: targetDirName,
+          vaultId: '',
+          dirty: true,
+          syncPaused: true,
+          syncPausedAt: Date.now(),
+        }));
+      }
+
+      const restoreRes = await Vault.applyRestoreToStorage(
+        chrome.storage.local,
+        freshLocalAll,
+        pending.incomingData,
+        mode,
+        {
+          extensionVersion,
+          incomingExportedAt: pending.incomingExportedAt ?? Date.now(),
+          localUpdatedAt: state.vaultMeta?.lastChangeAt || 0,
+        }
+      );
+
+      // Immediately commit local restore state, close modal (preventing double-click), reload UI, and show undo banner
+      state.lastRollbackPayload = isCrossDirSwitch
+        ? { ...restoreRes.rollbackPayload, previousDirPath: prevDirPath }
+        : restoreRes.rollbackPayload;
+      closeVaultRestoreModal();
+      await reloadDashboardFromStorage();
+
+      const actionLabel = mode === 'merge' ? '智能合并' : '覆盖恢复';
+      const totalJobs = state.records.length;
+      const resumeCount = (await chrome.storage.local.get(Core.RESUME_HISTORY_KEY))[Core.RESUME_HISTORY_KEY]?.length ?? 0;
+      const bannerText =
+        `已完成「${pending.sourceLabel}」${actionLabel}（当前共 ${totalJobs} 条岗位、${resumeCount} 条简历历史）。如不符合预期，可一键撤销。`;
+      showRestoreUndoBanner(bannerText);
+
+      // Separate try/catch for directory binding & disk sync via Native Host
+      const targetDirPath = pending.dirPath || state.dirPath;
+      if (targetDirPath) {
+        try {
+          await writeVaultAndFinalizeMeta(targetDirPath);
+          renderDirStatus();
+          showToast(`已完成${actionLabel}，自动落盘已保持同步`, 'ok', 3800);
+        } catch (syncErr) {
+          const nextState = mapNativeErrorToPermissionState(syncErr?.vaultResponse);
+          const resolvedName = dirNameFromPath(targetDirPath, pending.dirName || state.dirName);
+          setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+            dirty: true,
+            syncPaused: false,
+            syncPausedAt: 0,
+            permissionState: nextState,
+            dirPath: targetDirPath,
+            dirName: resolvedName,
+            lastError: syncErr?.message || '目录同步失败',
+            ...(nextState === 'bridge_missing' ? { bridgeAvailable: false, bridgeVersion: '' } : {}),
+          }));
+          await sendVaultPausedMessage(false);
+          renderDirStatus();
+          showToast('本地数据已恢复，但本地目录同步失败，请稍后重试同步', 'error', 4800);
+        }
+        return;
+      }
+
+      if (pending.pauseOnCancel || state.vaultMeta?.syncPaused) {
+        await setBackgroundSyncPaused(false);
+      }
+      renderDirStatus();
+      showToast(`已完成${actionLabel}，本地数据已更新`, 'ok', 3800);
+    } catch (err) {
+      setVaultRestoreModalBusy(false);
+      await handleNativeVaultError(err?.vaultResponse || { code: 'io_error', message: err?.message }, '恢复操作失败', {
+        updateMeta: Boolean(err?.vaultResponse && mapNativeErrorToPermissionState(err.vaultResponse) === 'bridge_missing'),
+      });
+    }
+  }
+
+  /* ---------- Vault Snapshots Modal ---------- */
+
+  function setVaultSnapshotsModalBusy(busy) {
+    els.vaultSnapshotsInitBtn.disabled = busy;
+    els.vaultSnapshotsCancelBtn.disabled = busy;
+    els.vaultSnapshotsCloseBtn.disabled = busy;
+    if (els.vaultSnapshotsList) {
+      for (const btn of els.vaultSnapshotsList.querySelectorAll('button')) {
+        btn.disabled = busy;
+      }
+    }
+  }
+
+  function resolveSnapshotPayload(readRes, fallbackSnapshot) {
+    if (!readRes?.ok) return null;
+    if (readRes.snapshot && typeof readRes.snapshot === 'object') {
+      const snap = readRes.snapshot;
+      if (snap.ok === false) return { ok: false, error: snap.error || '快照文件损坏或格式无效' };
+      if (snap.data && typeof snap.data === 'object') {
+        return {
+          ok: true,
+          data: snap.data,
+          exportedAt: snap.exportedAt ?? fallbackSnapshot?.exportedAt ?? null,
+          stats: snap.stats ?? snap.counts ?? fallbackSnapshot?.stats ?? fallbackSnapshot?.counts ?? null,
+        };
+      }
+    }
+    if (readRes.parsed && typeof readRes.parsed === 'object') {
+      if (readRes.parsed.ok === false) return { ok: false, error: readRes.parsed.error || '快照文件损坏或格式无效' };
+      if (readRes.parsed.data && typeof readRes.parsed.data === 'object') {
+        return {
+          ok: true,
+          data: readRes.parsed.data,
+          exportedAt: readRes.parsed.exportedAt ?? fallbackSnapshot?.exportedAt ?? null,
+          stats: readRes.parsed.stats ?? fallbackSnapshot?.stats ?? fallbackSnapshot?.counts ?? null,
+        };
+      }
+    }
+    if (readRes.data && typeof readRes.data === 'object') {
+      return {
+        ok: true,
+        data: readRes.data,
+        exportedAt: readRes.exportedAt ?? fallbackSnapshot?.exportedAt ?? null,
+        stats: readRes.stats ?? readRes.counts ?? fallbackSnapshot?.stats ?? fallbackSnapshot?.counts ?? null,
+      };
+    }
+    if (typeof readRes.rawText === 'string') {
+      let rawObj = null;
+      try {
+        rawObj = JSON.parse(readRes.rawText);
+      } catch {
+        rawObj = null;
+      }
+      const parsed = Core.parseBackupPayload(rawObj ?? readRes.rawText);
+      if (!parsed?.ok) return { ok: false, error: parsed?.error || '快照文件校验失败' };
+      return {
+        ok: true,
+        data: parsed.data,
+        exportedAt: Number.isFinite(rawObj?.exportedAt)
+          ? rawObj.exportedAt
+          : (parsed.exportedAt ?? fallbackSnapshot?.exportedAt ?? null),
+        stats: parsed.stats ?? fallbackSnapshot?.stats ?? fallbackSnapshot?.counts ?? null,
+      };
+    }
+    return null;
+  }
+
+  function openVaultSnapshotsModal(config) {
+    state.pendingSnapshots = config;
+    const { mode, dirPath, dirName, inspection } = config;
+    const labelName = dirNameFromPath(dirPath, dirName);
+    const validSnapshots = Array.isArray(inspection?.validSnapshots) ? inspection.validSnapshots : [];
+
+    if (mode === 'corrupted') {
+      els.vaultSnapshotsTitle.textContent = '主快照损坏或缺失，请选择历史快照';
+      els.vaultSnapshotsDesc.textContent =
+        `目录「${labelName}」的 .newgang-vault/latest.json 无法读取或校验失败。自动落盘已暂停以保护现有文件，可从下方健康的历史快照恢复，或用本机数据重新初始化。`;
+      els.vaultSnapshotsInitBtn.hidden = false;
+    } else {
+      els.vaultSnapshotsTitle.textContent = '历史快照与恢复点';
+      els.vaultSnapshotsDesc.textContent =
+        `目录「${labelName}」共检测到 ${validSnapshots.length} 份可用快照（每日快照保留最近 10 份，恢复前备份保留最近 5 份）。`;
+      els.vaultSnapshotsInitBtn.hidden = true;
+    }
+
+    if (validSnapshots.length === 0) {
+      els.vaultSnapshotsList.hidden = true;
+      els.vaultSnapshotsList.replaceChildren();
+      els.vaultSnapshotsEmpty.hidden = false;
+      els.vaultSnapshotsEmpty.textContent = mode === 'corrupted'
+        ? '未检测到可用的历史快照，可点击下方按钮用本机数据重新初始化，或取消并手动检查目录。'
+        : '当前目录暂无历史快照，完成首次同步后会自动生成每日快照。';
+    } else {
+      els.vaultSnapshotsEmpty.hidden = true;
+      els.vaultSnapshotsList.hidden = false;
+
+      const frag = document.createDocumentFragment();
+      for (const snap of validSnapshots) {
+        const li = document.createElement('li');
+        li.className = 'vault-snapshot-item';
+
+        const main = document.createElement('div');
+        main.className = 'vault-snapshot-main';
+
+        const head = document.createElement('div');
+        head.className = 'vault-snapshot-head';
+
+        const badge = document.createElement('span');
+        const isPreRestore = snap.kind === 'pre-restore';
+        badge.className = `pill ${isPreRestore ? 'pill-warn' : 'pill-info'}`;
+        badge.textContent = isPreRestore ? '恢复前备份' : '每日快照';
+
+        const timeEl = document.createElement('span');
+        timeEl.className = 'vault-snapshot-time';
+        timeEl.textContent = snap.exportedAt ? Core.formatDateTime(snap.exportedAt) : snap.name;
+
+        head.append(badge, timeEl);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'vault-snapshot-meta';
+
+        const counts = snap.stats || snap.counts || {};
+        const countsEl = document.createElement('span');
+        countsEl.textContent =
+          `${counts.jobs ?? 0} 条岗位 · ${counts.resumeHistory ?? 0} 条简历历史 · ${counts.settings ?? 0} 项配置`;
+
+        const fileEl = document.createElement('span');
+        fileEl.className = 'vault-snapshot-filename';
+        fileEl.textContent = snap.name;
+
+        metaRow.append(countsEl, fileEl);
+        main.append(head, metaRow);
+
+        const restoreBtn = document.createElement('button');
+        restoreBtn.type = 'button';
+        restoreBtn.className = 'btn btn-subtle btn-xs';
+        restoreBtn.textContent = '从此快照恢复';
+        restoreBtn.addEventListener('click', () => {
+          handleChooseSnapshotForRestore(snap);
+        });
+
+        li.append(main, restoreBtn);
+        frag.appendChild(li);
+      }
+      els.vaultSnapshotsList.replaceChildren(frag);
+    }
+
+    setVaultSnapshotsModalBusy(false);
+    els.vaultSnapshotsModal.hidden = false;
+  }
+
+  function closeVaultSnapshotsModal() {
+    els.vaultSnapshotsModal.hidden = true;
+    state.pendingSnapshots = null;
+    setVaultSnapshotsModalBusy(false);
+  }
+
+  async function handleCancelVaultSnapshots() {
+    const pending = state.pendingSnapshots;
+    closeVaultSnapshotsModal();
+    if (pending?.pauseOnCancel) {
+      await setBackgroundSyncPaused(false);
+    }
+  }
+
+  async function handleChooseSnapshotForRestore(snapshot) {
+    const pending = state.pendingSnapshots;
+    if (!pending?.dirPath || !snapshot?.name) return;
+
+    const { dirPath, dirName } = pending;
+    const labelName = dirNameFromPath(dirPath, dirName);
+    const alreadyPaused = Boolean(pending.pauseOnCancel);
+
+    let snapshotData = snapshot.data || null;
+    let snapshotExportedAt = snapshot.exportedAt ?? null;
+    let snapshotStats = snapshot.stats ?? snapshot.counts ?? null;
+
+    if (!snapshotData) {
+      setVaultSnapshotsModalBusy(true);
+      try {
+        const readRes = await sendMessageWithTimeout(
+          { type: 'vault:readSnapshot', dirPath, filename: snapshot.name },
+          15000
+        );
+        if (!readRes?.ok) {
+          setVaultSnapshotsModalBusy(false);
+          await handleNativeVaultError(readRes, `读取历史快照「${snapshot.name}」失败`, {
+            updateMeta: readRes?.code === 'bridge_missing',
+          });
+          return;
+        }
+        const resolved = resolveSnapshotPayload(readRes, snapshot);
+        if (!resolved?.ok || !resolved.data) {
+          setVaultSnapshotsModalBusy(false);
+          showToast(resolved?.error || `快照「${snapshot.name}」内容无效，无法恢复`, 'error');
+          return;
+        }
+        snapshotData = resolved.data;
+        snapshotExportedAt = resolved.exportedAt ?? snapshotExportedAt;
+        snapshotStats = resolved.stats ?? snapshotStats;
+      } catch (err) {
+        setVaultSnapshotsModalBusy(false);
+        showToast(`读取历史快照失败：${err?.message || '未知错误'}`, 'error');
+        return;
+      }
+    }
+
+    closeVaultSnapshotsModal();
+
+    if (!alreadyPaused) {
+      const pausedOk = await setBackgroundSyncPaused(true);
+      if (!pausedOk) {
+        showToast('后台仍在完成上一次目录同步，请稍后重试', 'error');
+        return;
+      }
+    }
+
+    let syncPausedActive = true;
+    try {
+      await flushDraftIfDirty();
+      const localAll = await chrome.storage.local.get(null);
+      const localHasData = Core.hasUserData(localAll);
+      const extensionVersion = getExtensionVersion();
+
+      if (!localHasData) {
+        // Preserve existing latest.json as a pre-restore snapshot before replacing it
+        try {
+          const currentInspectRes = await sendMessageWithTimeout({ type: 'vault:inspect', dirPath }, 15000);
+          const currentInspection = currentInspectRes?.ok ? currentInspectRes.inspection : null;
+          if (currentInspection?.latest?.ok && Core.hasUserData(currentInspection.latest.parsed.data)) {
+            await writePreRestoreToDir(dirPath, currentInspection.latest.parsed.data);
+          }
+        } catch {
+          // Best effort when latest.json is corrupted or unreadable
+        }
+        // Restore local storage FIRST before writing to directory
+        const prevDirPath = state.dirPath;
+        const isCrossDirSwitch = Boolean(dirPath && prevDirPath && dirPath !== prevDirPath);
+        let restoreRes;
+        try {
+          restoreRes = await Vault.applyRestoreToStorage(
+            chrome.storage.local,
+            localAll,
+            snapshotData,
+            'replace',
+            { extensionVersion, incomingExportedAt: snapshotExportedAt ?? Date.now() }
+          );
+        } catch (restoreErr) {
+          showToast(`自动恢复本地数据失败：${restoreErr?.message || '未知错误'}`, 'error');
+          return;
+        }
+        state.lastRollbackPayload = isCrossDirSwitch
+          ? { ...restoreRes.rollbackPayload, previousDirPath: prevDirPath }
+          : restoreRes.rollbackPayload;
+        await reloadDashboardFromStorage();
+        const restoredJobs = state.records.length;
+        const restoredResumes = (await chrome.storage.local.get(Core.RESUME_HISTORY_KEY))[Core.RESUME_HISTORY_KEY]?.length ?? 0;
+        showRestoreUndoBanner(
+          `已从历史快照「${labelName} / ${snapshot.name}」恢复全部数据（共 ${restoredJobs} 条岗位、${restoredResumes} 条简历历史）。如不符合预期，可一键撤销。`
+        );
+
+        try {
+          const { writeRes } = await writeVaultAndFinalizeMeta(dirPath);
+          syncPausedActive = false;
+          renderDirStatus();
+          const jobsCount = snapshotStats?.jobs ?? writeRes.counts?.jobs ?? 0;
+          const resumeCount = snapshotStats?.resumeHistory ?? writeRes.counts?.resumeHistory ?? 0;
+          showToast(
+            `已自动从「${labelName} / ${snapshot.name}」恢复全部数据（${jobsCount} 条岗位、${resumeCount} 条简历历史及全部配置），自动落盘已开启`,
+            'ok',
+            5200
+          );
+        } catch (syncErr) {
+          const nextState = mapNativeErrorToPermissionState(syncErr?.vaultResponse);
+          setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+            dirty: true,
+            syncPaused: false,
+            syncPausedAt: 0,
+            vaultInitialized: true,
+            permissionState: nextState,
+            dirPath,
+            dirName: labelName,
+            lastError: syncErr?.message || '目录同步失败',
+            ...(nextState === 'bridge_missing' ? { bridgeAvailable: false, bridgeVersion: '' } : {}),
+          }));
+          await sendVaultPausedMessage(false);
+          syncPausedActive = false;
+          renderDirStatus();
+          showToast('本地数据已恢复，但本地目录同步失败，请稍后重试同步', 'error', 4800);
+        }
+        return;
+      }
+
+      const diff = Core.diffBackupState(localAll, snapshotData);
+      syncPausedActive = false;
+      openVaultRestoreModal({
+        source: 'snapshot',
+        dirPath,
+        dirName: labelName,
+        incomingData: snapshotData,
+        incomingExportedAt: snapshotExportedAt,
+        incomingStats: snapshotStats,
+        sourceLabel: `${labelName} / ${snapshot.name}`,
+        diff,
+        pauseOnCancel: true,
+      });
+    } catch (err) {
+      await handleNativeVaultError(err?.vaultResponse || { code: 'io_error', message: err?.message }, '读取历史快照失败', {
+        updateMeta: Boolean(err?.vaultResponse && mapNativeErrorToPermissionState(err.vaultResponse) === 'bridge_missing'),
+      });
+    } finally {
+      if (syncPausedActive) {
+        await setBackgroundSyncPaused(false);
+      }
+    }
+  }
+
+  async function handleInitFromCorruptedVault() {
+    const pending = state.pendingSnapshots;
+    if (!pending?.dirPath) return;
+
+    const { dirPath, dirName } = pending;
+    const labelName = dirNameFromPath(dirPath, dirName);
+    setVaultSnapshotsModalBusy(true);
+    try {
+      await flushDraftIfDirty();
+      await writeVaultAndFinalizeMeta(dirPath);
+      closeVaultSnapshotsModal();
+      renderDirStatus();
+      showToast(`已用本机数据重新初始化「${labelName}」并开启自动落盘`, 'ok', 4200);
+    } catch (err) {
+      setVaultSnapshotsModalBusy(false);
+      await handleNativeVaultError(err?.vaultResponse || { code: 'io_error', message: err?.message }, '重新初始化目录失败');
+    }
+  }
+
+  async function handleOpenBoundSnapshots() {
+    const dirPath = String(state.vaultMeta?.dirPath || '').trim();
+    if (!dirPath) {
+      showToast('请先绑定本地数据目录', 'error');
+      return;
+    }
+
+    els.vaultSnapshotsBtn.disabled = true;
+    try {
+      const res = await sendMessageWithTimeout({ type: 'vault:inspect', dirPath }, 15000);
+      if (!res?.ok || !res.inspection) {
+        await handleNativeVaultError(res, '读取历史快照失败', {
+          updateMeta: res?.code === 'bridge_missing' || res?.code === 'missing_dir' || res?.code === 'not_writable',
+        });
+        return;
+      }
+
+      const inspection = res.inspection;
+      const resolvedPath = inspection.dirPath || dirPath;
+      const resolvedName = dirNameFromPath(resolvedPath, inspection.dirName || state.dirName);
+      openVaultSnapshotsModal({
+        mode: 'browse',
+        dirPath: resolvedPath,
+        dirName: resolvedName,
+        inspection,
+        pauseOnCancel: false,
+      });
+    } catch (err) {
+      showToast(`读取历史快照失败：${err?.message || '未知错误'}`, 'error');
+    } finally {
+      els.vaultSnapshotsBtn.disabled = false;
+    }
+  }
+
+  async function inspectAndBindDirectory(dirPath, { alreadyPaused = false, fromEmptyLocalConflict = false } = {}) {
+    const cleanPath = String(dirPath || '').trim();
+    if (!cleanPath) {
+      showToast('请先选择有效的本地数据目录', 'error');
+      return;
+    }
+
+    if (!alreadyPaused) {
+      const pausedOk = await setBackgroundSyncPaused(true);
+      if (!pausedOk) {
+        showToast('后台仍在完成上一次目录同步，请稍后重试', 'error');
+        return;
+      }
+    }
+    let syncPausedActive = true;
+
+    try {
+      // Strictly READ-ONLY probe before binding or writing anything
+      const inspectRes = await sendMessageWithTimeout({ type: 'vault:inspect', dirPath: cleanPath }, 15000);
+      if (!inspectRes?.ok || !inspectRes.inspection) {
+        await handleNativeVaultError(inspectRes, '检测本地目录失败', {
+          updateMeta: inspectRes?.code === 'bridge_missing',
+        });
+        return;
+      }
+
+      const inspection = inspectRes.inspection;
+      const resolvedPath = inspection.dirPath || cleanPath;
+      const resolvedName = dirNameFromPath(resolvedPath, inspection.dirName);
+
+      await flushDraftIfDirty();
+      const localAll = await chrome.storage.local.get(null);
+      const localHasData = Core.hasUserData(localAll);
+      const extensionVersion = getExtensionVersion();
+
+      // Case 1a: Empty-local conflict on an existing vault -> offer explicit restore OR confirmed empty overwrite (with pre-restore backup)
+      if (inspection.latest?.ok && !localHasData && fromEmptyLocalConflict) {
+        const diff = Core.diffBackupState(localAll, inspection.latest.parsed.data);
+        syncPausedActive = false;
+        openVaultRestoreModal({
+          source: 'directory',
+          dirPath: resolvedPath,
+          dirName: resolvedName,
+          incomingData: inspection.latest.parsed.data,
+          incomingExportedAt: inspection.latest.parsed.exportedAt,
+          incomingStats: inspection.latest.parsed.stats,
+          sourceLabel: resolvedName,
+          diff,
+          pauseOnCancel: true,
+          emptyLocalConflict: true,
+        });
+        return;
+      }
+
+      // Case 1b: Valid vault & empty local browser (fresh bind / reinstall) -> auto-restore FIRST, then write vault & bind
+      if (inspection.latest?.ok && !localHasData) {
+        const incomingData = inspection.latest.parsed.data;
+        const incomingStats = inspection.latest.parsed.stats;
+        try {
+          await Vault.applyRestoreToStorage(
+            chrome.storage.local,
+            localAll,
+            incomingData,
+            'replace',
+            { extensionVersion, incomingExportedAt: inspection.latest.parsed.exportedAt ?? Date.now() }
+          );
+        } catch (restoreErr) {
+          showToast(`自动恢复本地数据失败：${restoreErr?.message || '未知错误'}`, 'error');
+          return;
+        }
+        await reloadDashboardFromStorage();
+
+        // Only after local restore succeeds: write vault & finalize meta
+        try {
+          const { writeRes } = await writeVaultAndFinalizeMeta(resolvedPath);
+          syncPausedActive = false;
+          renderDirStatus();
+
+          const jobsCount = incomingStats?.jobs ?? writeRes.counts?.jobs ?? 0;
+          const resumeCount = incomingStats?.resumeHistory ?? writeRes.counts?.resumeHistory ?? 0;
+          showToast(
+            `已自动从「${resolvedName}」恢复全部数据（${jobsCount} 条岗位、${resumeCount} 条简历历史及全部配置），自动落盘已开启`,
+            'ok',
+            5200
+          );
+        } catch (syncErr) {
+          const nextState = mapNativeErrorToPermissionState(syncErr?.vaultResponse);
+          setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+            dirty: true,
+            syncPaused: false,
+            syncPausedAt: 0,
+            vaultInitialized: true,
+            permissionState: nextState,
+            dirPath: resolvedPath,
+            dirName: resolvedName,
+            lastError: syncErr?.message || '目录同步失败',
+            ...(nextState === 'bridge_missing' ? { bridgeAvailable: false, bridgeVersion: '' } : {}),
+          }));
+          await sendVaultPausedMessage(false);
+          syncPausedActive = false;
+          renderDirStatus();
+          showToast('本地数据已恢复，但本地目录同步失败，请稍后重试同步', 'error', 4800);
+        }
+        return;
+      }
+
+      // Case 2: Valid vault & local also has user data -> conflict merge/replace preview modal
+      if (inspection.latest?.ok && localHasData) {
+        const diff = Core.diffBackupState(localAll, inspection.latest.parsed.data);
+        syncPausedActive = false;
+        openVaultRestoreModal({
+          source: 'directory',
+          dirPath: resolvedPath,
+          dirName: resolvedName,
+          incomingData: inspection.latest.parsed.data,
+          incomingExportedAt: inspection.latest.parsed.exportedAt,
+          incomingStats: inspection.latest.parsed.stats,
+          sourceLabel: resolvedName,
+          diff,
+          pauseOnCancel: true,
+        });
+        return;
+      }
+
+      // Case 3: Vault folder exists but latest.json is missing or corrupted -> snapshots fallback modal
+      if (inspection.hasVault && !inspection.latest?.ok) {
+        syncPausedActive = false;
+        openVaultSnapshotsModal({
+          mode: 'corrupted',
+          dirPath: resolvedPath,
+          dirName: resolvedName,
+          inspection,
+          pauseOnCancel: true,
+        });
+        return;
+      }
+
+      // Case 4: Empty directory or legacy v2.2.0 .md only -> bind & perform initial full persist
+      await writeVaultAndFinalizeMeta(resolvedPath);
+      syncPausedActive = false;
+      renderDirStatus();
+      showToast(`已绑定「${resolvedName}」并完成首次全量落盘，后续变更自动同步`, 'ok', 4200);
+    } catch (err) {
+      await handleNativeVaultError(err?.vaultResponse || { code: 'io_error', message: err?.message }, '绑定目录失败', {
+        updateMeta: Boolean(err?.vaultResponse && mapNativeErrorToPermissionState(err.vaultResponse) === 'bridge_missing'),
+      });
+    } finally {
+      if (syncPausedActive) {
+        await setBackgroundSyncPaused(false);
+      }
+    }
+  }
+
+  async function handlePickDirectoryFlow() {
+    const res = await sendMessageWithTimeout(
+      { type: 'vault:pickDir', defaultPath: state.vaultMeta?.dirPath || '' },
+      120000
+    );
+    if (res?.code === 'cancelled') return;
+    if (!res?.ok || !res.dirPath) {
+      if (res?.code === 'picker_unavailable') {
+        showToast(`${res.message || '系统目录选择器不可用'}，可直接在下方粘贴本机文件夹路径`, 'error', 4800);
+        if (els.vaultGatePathBox && !els.vaultGatePathBox.hidden && els.vaultGatePathInput) {
+          els.vaultGatePathInput.focus();
+        }
+        return;
+      }
+      await handleNativeVaultError(res, '选择目录失败', {
+        updateMeta: res?.code === 'bridge_missing',
+      });
+      return;
+    }
+
+    await inspectAndBindDirectory(res.dirPath);
+    if (isVaultReady(state.vaultMeta) && els.vaultGatePathInput) {
+      els.vaultGatePathInput.value = '';
+    }
+  }
+
+  async function handleUsePathInputFlow() {
+    const dirPath = String(els.vaultGatePathInput?.value || '').trim();
+    if (!dirPath) {
+      showToast('请先粘贴本机文件夹绝对路径', 'error');
+      els.vaultGatePathInput?.focus();
+      return;
+    }
+
+    const prevText = els.vaultGatePathBtn.textContent;
+    els.vaultGatePathBtn.disabled = true;
+    els.vaultGatePrimaryBtn.disabled = true;
+    els.vaultGateSecondaryBtn.disabled = true;
+    els.vaultGatePathBtn.textContent = '校验中…';
+
+    try {
+      const checkRes = await sendMessageWithTimeout({ type: 'vault:checkDir', dirPath }, 8000);
+      if (!checkRes?.ok || !checkRes.dirPath) {
+        await handleNativeVaultError(checkRes, '目录路径不可用', {
+          updateMeta: checkRes?.code === 'bridge_missing',
+        });
+        if (els.vaultGatePathBox && !els.vaultGatePathBox.hidden) {
+          els.vaultGatePathInput?.focus();
+        }
+        return;
+      }
+      await inspectAndBindDirectory(checkRes.dirPath);
+      if (isVaultReady(state.vaultMeta) && els.vaultGatePathInput) {
+        els.vaultGatePathInput.value = '';
+      }
+    } finally {
+      els.vaultGatePathBtn.disabled = false;
+      els.vaultGatePrimaryBtn.disabled = false;
+      els.vaultGateSecondaryBtn.disabled = false;
+      els.vaultGatePathBtn.textContent = prevText;
+      renderVaultGate();
+    }
+  }
+
+  async function handleUndoLastRestore() {
+    if (!isVaultReady(state.vaultMeta)) {
+      showToast('请先完成本机桥接与目录绑定后再撤销恢复', 'error');
+      return;
+    }
+
+    const rollbackPayload = state.lastRollbackPayload;
+    const rollbackData = rollbackPayload?.data;
+    if (!rollbackData) {
+      hideRestoreUndoBanner();
+      return;
+    }
+
+    const currentDirPath = state.dirPath;
+    const previousDirPath = String(rollbackPayload.previousDirPath || '').trim();
+    const isCrossDirUndo = Boolean(previousDirPath && previousDirPath !== currentDirPath);
+    const undoTargetDirPath = isCrossDirUndo ? previousDirPath : currentDirPath;
+
+    els.restoreUndoBtn.disabled = true;
+    const extensionVersion = getExtensionVersion();
+    let syncPausedActive = false;
+    try {
+      if (isCrossDirUndo) {
+        const pausedOk = await setBackgroundSyncPaused(true);
+        if (!pausedOk) {
+          showToast('后台仍在完成上一次目录同步，请稍后重试', 'error');
+          return;
+        }
+        syncPausedActive = true;
+      }
+
+      // Flush any dirty active editor edits before snapshotting & rolling back
+      await flushDraftIfDirty();
+      const currentAll = await chrome.storage.local.get(null);
+
+      // Require pre-restore snapshot to succeed before overwriting when bound
+      if (currentDirPath) {
+        await writePreRestoreToDir(currentDirPath, currentAll);
+      }
+
+      await Vault.applyRestoreToStorage(
+        chrome.storage.local,
+        currentAll,
+        rollbackData,
+        'replace',
+        { extensionVersion }
+      );
+      state.lastRollbackPayload = null;
+      hideRestoreUndoBanner();
+      await reloadDashboardFromStorage();
+
+      if (undoTargetDirPath) {
+        try {
+          await writeVaultAndFinalizeMeta(undoTargetDirPath);
+          syncPausedActive = false;
+          renderDirStatus();
+        } catch (syncErr) {
+          const nextState = mapNativeErrorToPermissionState(syncErr?.vaultResponse);
+          setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+            dirty: true,
+            syncPaused: false,
+            syncPausedAt: 0,
+            permissionState: nextState,
+            dirPath: undoTargetDirPath,
+            dirName: dirNameFromPath(undoTargetDirPath, undoTargetDirPath === currentDirPath ? state.dirName : ''),
+            lastError: syncErr?.message || '目录同步失败',
+            ...(nextState === 'bridge_missing' ? { bridgeAvailable: false, bridgeVersion: '' } : {}),
+          }));
+          await sendVaultPausedMessage(false);
+          syncPausedActive = false;
+          renderDirStatus();
+          showToast('已撤销本机恢复，但本地目录同步失败，请稍后重试同步', 'error', 4800);
+          return;
+        }
+      }
+
+      showToast('已撤销恢复并回到恢复前状态', 'ok', 3600);
+    } catch (err) {
+      await handleNativeVaultError(err?.vaultResponse || { code: 'io_error', message: err?.message }, '撤销恢复失败', {
+        updateMeta: Boolean(err?.vaultResponse && mapNativeErrorToPermissionState(err.vaultResponse) === 'bridge_missing'),
+      });
+    } finally {
+      if (syncPausedActive) {
+        await setBackgroundSyncPaused(false);
+      }
+      els.restoreUndoBtn.disabled = false;
     }
   }
 
@@ -942,6 +2321,8 @@
     merged.updatedAt = Date.now();
 
     const saved = await saveJobRecord(merged);
+    if (!saved) return null;
+
     setDirty(false);
     renderHeaderCount();
     renderFunnelStrip();
@@ -963,6 +2344,8 @@
     if (!transitioned) return;
 
     const saved = await saveJobRecord(transitioned);
+    if (!saved) return;
+
     setDirty(false);
     renderHeaderCount();
     renderFunnelStrip();
@@ -1170,11 +2553,12 @@
 
   async function handleExportJsonBackup() {
     try {
-      if (state.isDirty && getActiveRecord()) {
-        await persistActiveEditorEdits(true);
-      }
+      await flushDraftIfDirty();
       const all = await chrome.storage.local.get(null);
-      const payload = Core.exportBackupPayload(all);
+      const payload = Core.exportBackupPayload(all, {
+        includeResumeHistory: true,
+        extensionVersion: getExtensionVersion(),
+      });
       const now = new Date();
       const pad = val => String(val).padStart(2, '0');
       const ymd = `${String(now.getFullYear()).padStart(4, '0')}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
@@ -1199,25 +2583,67 @@
         return;
       }
 
-      await chrome.storage.local.set(parsed.data || {});
-      await loadAllJobs();
+      await flushDraftIfDirty();
+      const localAll = await chrome.storage.local.get(null);
+      const localHasData = Core.hasUserData(localAll);
 
-      setDirty(false);
-      if (state.selectedId && !state.recordsById.has(state.selectedId)) {
-        state.selectedId = null;
+      if (!localHasData) {
+        const extensionVersion = getExtensionVersion();
+        const restoreRes = await Vault.applyRestoreToStorage(
+          chrome.storage.local,
+          localAll,
+          parsed.data || {},
+          'replace',
+          { extensionVersion, incomingExportedAt: parsed.exportedAt ?? Date.now() }
+        );
+        state.lastRollbackPayload = restoreRes.rollbackPayload;
+        await reloadDashboardFromStorage();
+
+        const jobCount = parsed.stats?.jobs ?? 0;
+        const resumeCount = parsed.stats?.resumeHistory ?? 0;
+        showRestoreUndoBanner(
+          `已导入备份「${file.name}」（${jobCount} 条岗位、${resumeCount} 条简历历史及全部配置）。如不符合预期，可一键撤销。`
+        );
+
+        if (state.dirPath) {
+          try {
+            await writeVaultAndFinalizeMeta(state.dirPath);
+            renderDirStatus();
+          } catch (syncErr) {
+            const nextState = mapNativeErrorToPermissionState(syncErr?.vaultResponse);
+            setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, {
+              dirty: true,
+              syncPaused: false,
+              syncPausedAt: 0,
+              permissionState: nextState,
+              dirPath: state.dirPath,
+              dirName: state.dirName || dirNameFromPath(state.dirPath),
+              lastError: syncErr?.message || '目录同步失败',
+              ...(nextState === 'bridge_missing' ? { bridgeAvailable: false, bridgeVersion: '' } : {}),
+            }));
+            await sendVaultPausedMessage(false);
+            renderDirStatus();
+            showToast('本地数据已恢复，但本地目录同步失败，请稍后重试同步', 'error', 4800);
+            return;
+          }
+        }
+
+        showToast(`已恢复备份：${jobCount} 条岗位、${resumeCount} 条简历历史及全部配置`, 'ok', 4000);
+        return;
       }
-      if (!state.selectedId && state.records.length > 0) {
-        state.selectedId = state.records[0].id;
-      }
-      setHashJobId(state.selectedId);
 
-      renderHeaderCount();
-      renderFunnelStrip();
-      renderRecordsList();
-      renderEditor(getActiveRecord());
-
-      const jobCount = parsed.stats?.jobs ?? 0;
-      showToast(`已恢复备份：${jobCount} 条岗位档案及全部配置`, 'ok');
+      const diff = Core.diffBackupState(localAll, parsed.data || {});
+      openVaultRestoreModal({
+        source: 'json',
+        dirPath: '',
+        dirName: '',
+        incomingData: parsed.data || {},
+        incomingExportedAt: parsed.exportedAt,
+        incomingStats: parsed.stats,
+        sourceLabel: file.name,
+        diff,
+        pauseOnCancel: false,
+      });
     } catch (err) {
       showToast(`恢复备份失败：${err?.message || '无法读取文件'}`, 'error');
     } finally {
@@ -1262,6 +2688,11 @@
 
   async function handleCreateJob(event) {
     event.preventDefault();
+    if (!isVaultReady(state.vaultMeta)) {
+      closeNewJobModal();
+      showToast('请先完成本机桥接与目录绑定后再新增岗位', 'error');
+      return;
+    }
     const title = els.newJobTitle.value.trim();
     if (!title) {
       els.newJobTitle.focus();
@@ -1319,19 +2750,187 @@
   /* ---------- Event Wiring ---------- */
 
   function bindEvents() {
-    // Topbar folder & export controls
-    els.pickDirBtn.addEventListener('click', async () => {
-      const handle = await pickDirectoryHandle();
-      if (handle) {
-        showToast(`已绑定本地目录「${handle.name}」`, 'ok');
+    // Full-page vault gate actions
+    els.vaultGateCopyCmdBtn.addEventListener('click', async () => {
+      const cmd = getInstallCommand();
+      try {
+        await navigator.clipboard.writeText(cmd);
+        showToast('已复制安装命令到剪贴板，请在终端粘贴执行', 'ok');
+      } catch {
+        showToast('自动复制失败，请手动选中命令复制', 'error');
       }
     });
 
+    els.vaultGatePathBtn.addEventListener('click', () => {
+      handleUsePathInputFlow();
+    });
+
+    els.vaultGatePathInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        handleUsePathInputFlow();
+      }
+    });
+
+    els.vaultGatePrimaryBtn.addEventListener('click', async () => {
+      const prevPrimaryLabel = els.vaultGatePrimaryBtn.textContent;
+      els.vaultGatePrimaryBtn.disabled = true;
+      els.vaultGateSecondaryBtn.disabled = true;
+      els.vaultGatePathBtn.disabled = true;
+      try {
+        const perm = state.vaultMeta?.permissionState || 'bridge_missing';
+        if (perm === 'bridge_missing') {
+          els.vaultGatePrimaryBtn.textContent = '正在检测本机桥接…';
+          const statusRes = await sendMessageWithTimeout({ type: 'vault:getStatus' }, 12000);
+          if (statusRes?.ok && statusRes.meta && typeof statusRes.meta === 'object') {
+            setVaultMeta(statusRes.meta);
+            renderDirStatus();
+            if (isVaultReady(state.vaultMeta)) {
+              await reloadDashboardFromStorage();
+              showToast(`已连接本机桥接并就绪（目录：${state.dirName}）`, 'ok', 3600);
+            } else if (state.vaultMeta.permissionState === 'unbound') {
+              showToast('本机桥接已连接，请选择本地数据目录完成绑定', 'ok', 3600);
+            } else if (state.vaultMeta.permissionState === 'bridge_missing') {
+              showToast('仍未检测到本机桥接，请确认终端命令已成功执行后重试', 'error', 4600);
+            } else if (state.vaultMeta.permissionState === 'conflict_empty_local') {
+              showToast('已连接本机桥接，检测到目录有历史金库，请确认恢复', 'ok', 4200);
+            } else {
+              showToast(state.vaultMeta.lastError || '本机桥接已连接，请重新确认数据目录', 'error', 4200);
+            }
+          } else {
+            showToast('检测本机桥接超时，请确认扩展与终端安装状态后重试', 'error', 4200);
+          }
+        } else if (perm === 'conflict_empty_local') {
+          if (state.vaultMeta?.dirPath) {
+            els.vaultGatePrimaryBtn.textContent = '正在检测目录备份…';
+            await inspectAndBindDirectory(state.vaultMeta.dirPath, { fromEmptyLocalConflict: true });
+          } else {
+            els.vaultGatePrimaryBtn.textContent = '请在系统窗口选择目录…';
+            await handlePickDirectoryFlow();
+          }
+        } else {
+          els.vaultGatePrimaryBtn.textContent = '请在系统窗口选择目录…';
+          await handlePickDirectoryFlow();
+        }
+      } finally {
+        els.vaultGatePrimaryBtn.disabled = false;
+        els.vaultGateSecondaryBtn.disabled = false;
+        els.vaultGatePathBtn.disabled = false;
+        if (
+          els.vaultGatePrimaryBtn.textContent === '正在检测本机桥接…' ||
+          els.vaultGatePrimaryBtn.textContent === '请在系统窗口选择目录…' ||
+          els.vaultGatePrimaryBtn.textContent === '正在检测目录备份…'
+        ) {
+          els.vaultGatePrimaryBtn.textContent = prevPrimaryLabel;
+        }
+        renderVaultGate();
+      }
+    });
+
+    els.vaultGateSecondaryBtn.addEventListener('click', async () => {
+      els.vaultGatePrimaryBtn.disabled = true;
+      els.vaultGateSecondaryBtn.disabled = true;
+      els.vaultGatePathBtn.disabled = true;
+      try {
+        await handlePickDirectoryFlow();
+      } finally {
+        els.vaultGatePrimaryBtn.disabled = false;
+        els.vaultGateSecondaryBtn.disabled = false;
+        els.vaultGatePathBtn.disabled = false;
+        renderVaultGate();
+      }
+    });
+
+    // Topbar vault status pill & popover menu
+    els.dirStatus.addEventListener('click', () => {
+      toggleVaultMenu();
+    });
+
+    document.addEventListener('click', (event) => {
+      if (els.vaultMenu && !els.vaultMenu.hidden && els.vaultMenuWrap && !els.vaultMenuWrap.contains(event.target)) {
+        closeVaultMenu();
+      }
+    }, true);
+
+    els.vaultMenuWrap.addEventListener('focusout', (event) => {
+      if (els.vaultMenu && !els.vaultMenu.hidden && !els.vaultMenuWrap.contains(event.relatedTarget)) {
+        closeVaultMenu();
+      }
+    });
+
+    els.reauthDirBtn.addEventListener('click', () => {
+      closeVaultMenu();
+      if (state.vaultMeta?.permissionState === 'conflict_empty_local' && state.dirPath) {
+        inspectAndBindDirectory(state.dirPath, { fromEmptyLocalConflict: true });
+      } else {
+        handlePickDirectoryFlow();
+      }
+    });
+
+    els.pickDirBtn.addEventListener('click', () => {
+      closeVaultMenu();
+      handlePickDirectoryFlow();
+    });
+
     els.syncDirBtn.addEventListener('click', () => {
+      closeVaultMenu();
       syncToLocalFolder();
     });
 
+    els.vaultSnapshotsBtn.addEventListener('click', () => {
+      closeVaultMenu();
+      handleOpenBoundSnapshots();
+    });
+
+    // Undo restore banner
+    els.restoreUndoBtn.addEventListener('click', () => {
+      handleUndoLastRestore();
+    });
+    els.restoreUndoCloseBtn.addEventListener('click', () => {
+      state.lastRollbackPayload = null;
+      hideRestoreUndoBanner();
+    });
+
+    // Vault restore conflict modal
+    els.vaultRestoreMergeBtn.addEventListener('click', () => {
+      executeVaultRestoreChoice('merge');
+    });
+    els.vaultRestoreReplaceBtn.addEventListener('click', () => {
+      executeVaultRestoreChoice('replace');
+    });
+    els.vaultRestoreOverwriteDirBtn.addEventListener('click', () => {
+      executeVaultRestoreChoice('overwrite_dir');
+    });
+    els.vaultRestoreCancelBtn.addEventListener('click', () => {
+      handleCancelVaultRestore();
+    });
+    els.vaultRestoreCloseBtn.addEventListener('click', () => {
+      handleCancelVaultRestore();
+    });
+    els.vaultRestoreModal.addEventListener('click', (event) => {
+      if (event.target === els.vaultRestoreModal && !els.vaultRestoreCancelBtn.disabled) {
+        handleCancelVaultRestore();
+      }
+    });
+
+    // Vault snapshots modal
+    els.vaultSnapshotsInitBtn.addEventListener('click', () => {
+      handleInitFromCorruptedVault();
+    });
+    els.vaultSnapshotsCancelBtn.addEventListener('click', () => {
+      handleCancelVaultSnapshots();
+    });
+    els.vaultSnapshotsCloseBtn.addEventListener('click', () => {
+      handleCancelVaultSnapshots();
+    });
+    els.vaultSnapshotsModal.addEventListener('click', (event) => {
+      if (event.target === els.vaultSnapshotsModal && !els.vaultSnapshotsCancelBtn.disabled) {
+        handleCancelVaultSnapshots();
+      }
+    });
+
     els.downloadSummaryMdBtn.addEventListener('click', async () => {
+      closeVaultMenu();
       if (state.isDirty && getActiveRecord()) {
         await persistActiveEditorEdits(true);
       }
@@ -1341,6 +2940,7 @@
     });
 
     els.exportCsvBtn.addEventListener('click', async () => {
+      closeVaultMenu();
       if (state.isDirty && getActiveRecord()) {
         await persistActiveEditorEdits(true);
       }
@@ -1349,8 +2949,12 @@
       showToast(`已导出 ${SUMMARY_CSV_FILENAME}`);
     });
 
-    els.exportJsonBtn.addEventListener('click', handleExportJsonBackup);
+    els.exportJsonBtn.addEventListener('click', () => {
+      closeVaultMenu();
+      handleExportJsonBackup();
+    });
     els.importJsonBtn.addEventListener('click', () => {
+      closeVaultMenu();
       els.importJsonInput.value = '';
       els.importJsonInput.click();
     });
@@ -1461,7 +3065,8 @@
     // Global keyboard shortcuts
     document.addEventListener('keydown', (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-        if (getActiveRecord() && els.newJobModal.hidden) {
+        const noModalOpen = els.newJobModal.hidden && els.vaultRestoreModal.hidden && els.vaultSnapshotsModal.hidden;
+        if (isVaultReady(state.vaultMeta) && getActiveRecord() && noModalOpen) {
           event.preventDefault();
           persistActiveEditorEdits(false);
         }
@@ -1469,8 +3074,15 @@
       }
 
       if (event.key === 'Escape') {
-        if (!els.newJobModal.hidden) {
+        if (!els.vaultRestoreModal.hidden && !els.vaultRestoreCancelBtn.disabled) {
+          handleCancelVaultRestore();
+        } else if (!els.vaultSnapshotsModal.hidden && !els.vaultSnapshotsCancelBtn.disabled) {
+          handleCancelVaultSnapshots();
+        } else if (!els.newJobModal.hidden) {
           closeNewJobModal();
+        } else if (els.vaultMenu && !els.vaultMenu.hidden) {
+          closeVaultMenu();
+          els.dirStatus.focus();
         } else if (!els.editorDeleteConfirm.hidden) {
           els.editorDeleteConfirm.hidden = true;
         }
@@ -1479,6 +3091,10 @@
 
     // Hash deep-link navigation
     window.addEventListener('hashchange', () => {
+      if (isVaultHash()) {
+        handleVaultHashFocus();
+        return;
+      }
       const hashId = parseHashJobId();
       if (hashId && state.recordsById.has(hashId) && hashId !== state.selectedId) {
         selectJob(hashId, { updateHash: false });
@@ -1488,6 +3104,12 @@
     // Live sync from BOSS pages / other extension contexts
     chrome.storage.onChanged.addListener((changes, areaName) => {
       if (areaName !== 'local' || !changes) return;
+
+      if (Object.hasOwn(changes, Vault.VAULT_META_KEY)) {
+        const nextMeta = changes[Vault.VAULT_META_KEY].newValue;
+        setVaultMeta(nextMeta);
+        renderDirStatus();
+      }
 
       let jobChanged = false;
       let activeAffected = false;
@@ -1550,26 +3172,55 @@
     renderAnnotationColorPicker();
     bindEvents();
 
-    const [, savedHandle] = await Promise.all([
-      loadAllJobs(),
-      loadSavedDirHandle(),
-    ]);
+    try {
+      const [, storedMeta] = await Promise.all([
+        loadAllJobs(),
+        Vault.readVaultMeta(chrome.storage.local),
+      ]);
 
-    state.dirHandle = savedHandle;
-    renderDirStatus();
+      setVaultMeta(storedMeta);
+
+      // Clear stale syncPaused left behind if a previous tab closed while a modal was open
+      if (state.vaultMeta.syncPaused) {
+        setVaultMeta(await Vault.patchVaultMeta(chrome.storage.local, { syncPaused: false, syncPausedAt: 0 }));
+        await sendVaultPausedMessage(false);
+      }
+
+      const statusRes = await sendMessageWithTimeout({ type: 'vault:getStatus' }, 12000);
+      if (statusRes?.ok && statusRes.meta && typeof statusRes.meta === 'object') {
+        setVaultMeta(statusRes.meta);
+      } else {
+        setVaultMeta({
+          ...state.vaultMeta,
+          permissionState: 'io_error',
+          lastError: '连接本机桥接超时，请检查桥接状态后重试',
+        });
+      }
+    } finally {
+      state.vaultResolved = true;
+      renderDirStatus();
+    }
+
     renderHeaderCount();
     renderFunnelStrip();
 
+    const vaultDeepLink = isVaultHash();
     const hashId = parseHashJobId();
     if (hashId && state.recordsById.has(hashId)) {
       state.selectedId = hashId;
     } else if (state.records.length > 0) {
       state.selectedId = state.records[0].id;
-      setHashJobId(state.selectedId);
+      if (!vaultDeepLink) {
+        setHashJobId(state.selectedId);
+      }
     }
 
     renderRecordsList();
     renderEditor(getActiveRecord());
+
+    if (vaultDeepLink) {
+      handleVaultHashFocus();
+    }
   }
 
   init();

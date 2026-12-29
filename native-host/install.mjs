@@ -69,7 +69,7 @@ function install(extensionId) {
 
   const manifest = {
     name: HOST_NAME,
-    description: '新岗 · 本地 Agent 简历结构化解析桥接（仅在触发解析时按需启动）',
+    description: '新岗 · 本地金库同步与 Agent 简历解析桥接（按需启动，无后台常驻）',
     path: launcherScript,
     type: 'stdio',
     allowed_origins: [`chrome-extension://${extensionId}/`],

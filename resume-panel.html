@@ -6,7 +6,7 @@
   <title>新岗 · 简历回填</title>
   <link rel="stylesheet" href="resume-panel.css">
 </head>
-<body>
+<body data-vault-gate="loading">
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
@@ -35,6 +35,20 @@
       <button id="clear-btn" type="button" class="btn btn-ghost btn-icon-text" disabled title="清空当前侧栏简历数据">清空</button>
     </div>
   </header>
+
+  <section id="vault-gate" class="vault-gate" aria-labelledby="vault-gate-title" hidden>
+    <div class="vault-gate-card">
+      <div class="vault-gate-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+          <path d="M2.75 5.75C2.75 4.78 3.53 4 4.5 4H7.76C8.26 4 8.73 4.21 9.06 4.59L9.82 5.44C10.04 5.69 10.36 5.83 10.69 5.83H15.5C16.47 5.83 17.25 6.62 17.25 7.58V14.25C17.25 15.22 16.47 16 15.5 16H4.5C3.53 16 2.75 15.22 2.75 14.25V5.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M10 9.15V12.85M8.15 11H11.85" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <h2 id="vault-gate-title" class="vault-gate-title">请先安装本机存储桥接</h2>
+      <p id="vault-gate-desc" class="vault-gate-desc">连接本机轻量桥接并绑定数据目录后，简历解析历史与求职数据才会自动落盘、永不掉线。</p>
+      <button id="vault-gate-btn" type="button" class="btn btn-primary vault-gate-btn">前往看板配置</button>
+    </div>
+  </section>
 
   <div id="connection-bar" class="connection-bar" hidden>
     <p id="connection-bar-text" class="connection-bar-text"></p>

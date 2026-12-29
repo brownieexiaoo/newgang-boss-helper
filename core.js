@@ -485,27 +485,34 @@
     return isJobStage(stage) ? JOB_STAGE_MAP[stage] : '待投递';
   }
 
-  function normalizeAnnotation(raw, fallbackIndex = 0) {
+  function normalizeAnnotation(raw, fallbackIndex = 0, fallbackAt) {
     if (!raw || typeof raw !== 'object') return null;
     const quote = trimmedString(raw.quote);
     const note = trimmedString(raw.note);
     if (!quote && !note) return null;
 
+    const id = trimmedString(raw.id);
+    const legacyIdAt = !id && fallbackAt === undefined ? Date.now() : undefined;
+    const createdAt = createdAtOr(raw, fallbackAt);
     return {
-      id: trimmedString(raw.id) || `ann-${Date.now()}-${fallbackIndex}`,
+      id: id || `ann-${legacyIdAt ?? createdAt}-${fallbackIndex}`,
       quote,
       note,
       color: ['amber', 'green', 'red'].includes(raw.color) ? raw.color : 'amber',
-      createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
+      createdAt,
     };
   }
 
-  function normalizeJobRecord(raw, fallbackId = '') {
+  function createdAtOr(raw, fallbackAt) {
+    return Number.isFinite(raw?.createdAt) ? raw.createdAt : (fallbackAt ?? Date.now());
+  }
+
+  function normalizeJobRecord(raw, fallbackId = '', fallbackAt) {
     const id = trimmedString(raw?.id) || trimmedString(fallbackId);
     if (!id) return null;
 
     const stage = isJobStage(raw?.stage) ? raw.stage : 'saved';
-    const createdAt = Number.isFinite(raw?.createdAt) ? raw.createdAt : Date.now();
+    const createdAt = createdAtOr(raw, fallbackAt);
     const updatedAt = Number.isFinite(raw?.updatedAt) ? raw.updatedAt : createdAt;
     const stageHistory = [];
     if (Array.isArray(raw?.stageHistory)) {
@@ -520,7 +527,7 @@
     const annotations = [];
     if (Array.isArray(raw?.annotations)) {
       raw.annotations.forEach((item, index) => {
-        const annotation = normalizeAnnotation(item, index);
+        const annotation = normalizeAnnotation(item, index, fallbackAt);
         if (annotation) annotations.push(annotation);
       });
     }
@@ -559,11 +566,14 @@
   function jobMarkdownFilename(record) {
     const base = `${trimmedString(record.company)} ${trimmedString(record.title)}`
       .replace(/[\\/:*?"<>|\p{Cc}]/gu, '-')
+      .replace(/\.{2,}/g, '-')
       .replace(/[\s-]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .replace(/^(.{48}).+/u, '$1')
       .replace(/-+$/, '');
-    return `${base || '岗位档案'}-${record.id.slice(0, 6)}.md`;
+    const safeId = String(record.id || '').replace(/[^A-Za-z0-9_-]/g, '');
+    const suffix = (record.id.startsWith('manual-') ? safeId.slice(-6) : safeId.slice(0, 6)) || 'job';
+    return `${base || '岗位档案'}-${suffix}.md`;
   }
 
   function formatDateTime(ts) {
@@ -700,20 +710,23 @@
     ].join('\r\n');
   }
 
-  const BACKUP_SCHEMA_VERSION = 2;
+  const RESUME_HISTORY_KEY = 'newgang:resumeHistory';
+  const VAULT_META_KEY = 'newgang:vaultMeta';
+  const BACKUP_APP = 'newgang-boss-helper';
+  const BACKUP_SCHEMA_VERSION = 3;
   const BACKUP_SETTINGS = new Set([
     'hideSeen', 'showManualHidden', 'exclude', 'includeAreas', 'excludeAreas',
     'presets', 'tabFilters', 'highlightRules', 'blockedCompanies', 'greetingTemplates',
   ]);
   const BACKUP_RECORD_KEY = /^(job|seen|hidden):/;
 
-  function isBackupKey(key) {
-    return BACKUP_SETTINGS.has(key) || BACKUP_RECORD_KEY.test(key);
+  function isVaultReady(meta) {
+    return Boolean(meta && meta.permissionState === 'granted' && trimmedString(meta.dirPath) && trimmedString(meta.dirName));
   }
 
-  function exportBackupPayload(allStorage) {
-    const data = Object.fromEntries(Object.entries(allStorage).filter(([key]) => isBackupKey(key)));
-    return { app: 'newgang-boss-helper', schemaVersion: BACKUP_SCHEMA_VERSION, exportedAt: Date.now(), data };
+  function isBackupKey(key) {
+    return key !== VAULT_META_KEY &&
+      (BACKUP_SETTINGS.has(key) || BACKUP_RECORD_KEY.test(key) || key === RESUME_HISTORY_KEY);
   }
 
   function isPlainObject(value) {
@@ -723,6 +736,186 @@
       Object.hasOwn(proto, 'constructor') && typeof proto.constructor === 'function' &&
       Function.prototype.toString.call(proto.constructor) === Function.prototype.toString.call(Object)
     );
+  }
+
+  const RESUME_SCHEMA_V1 = 'boss-resume/v1';
+  const RESUME_SCHEMA_V2 = 'boss-resume/v2';
+  const RESUME_SECTION_ARRAYS = {
+    works: ['work', 'internship', 'internships'],
+    projects: ['project'],
+    educations: ['education'],
+    certificates: ['certificate'],
+    volunteers: ['volunteer'],
+  };
+
+  function isResumeHistoryEntry(raw) {
+    if (!isPlainObject(raw) || !isPlainObject(raw.data)) return false;
+    const data = raw.data;
+    const versioned = Object.hasOwn(data, 'schemaVersion');
+    if (versioned && data.schemaVersion !== RESUME_SCHEMA_V1 && data.schemaVersion !== RESUME_SCHEMA_V2) return false;
+
+    const legacyV1 = data.schemaVersion === RESUME_SCHEMA_V1;
+    let hasContent = false;
+    for (const key of ['advantage', 'skills']) {
+      if (!Object.hasOwn(data, key)) continue;
+      if (typeof data[key] !== 'string' || (legacyV1 && key === 'skills')) return false;
+      if (data[key].trim()) hasContent = true;
+    }
+    for (const [section, aliases] of Object.entries(RESUME_SECTION_ARRAYS)) {
+      const validItem = section === 'certificates' ? item => typeof item === 'string' : isPlainObject;
+      for (const key of [section, ...aliases]) {
+        if (!Object.hasOwn(data, key)) continue;
+        const entries = data[key];
+        if ((legacyV1 && (section === 'certificates' || section === 'volunteers')) ||
+            !Array.isArray(entries) || !entries.every(validItem)) return false;
+        if (entries.length) hasContent = true;
+      }
+    }
+    if (Object.hasOwn(data, 'notes') &&
+        (!Array.isArray(data.notes) || !data.notes.every(note => typeof note === 'string'))) return false;
+    return hasContent;
+  }
+
+  function normalizeResumeHistoryData(raw) {
+    const data = cloneResumeValue(raw, new Set());
+    data.schemaVersion ??= RESUME_SCHEMA_V2;
+    data.advantage ??= '';
+    data.notes ??= [];
+    const legacyV1 = data.schemaVersion === RESUME_SCHEMA_V1;
+    if (!legacyV1) data.skills ??= '';
+    for (const [section, aliases] of Object.entries(RESUME_SECTION_ARRAYS)) {
+      if (legacyV1 && (section === 'certificates' || section === 'volunteers')) continue;
+      const entries = data[section] ??= [];
+      for (const alias of aliases) {
+        const items = data[alias];
+        if (!items) continue;
+        for (const item of items) {
+          if (item && (alias === 'internship' || alias === 'internships')) item.isInternship = true;
+          entries.push(item);
+        }
+        delete data[alias];
+      }
+    }
+    return data;
+  }
+
+  function cloneResumeValue(value, ancestors) {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
+        Number.isFinite(value)) return value;
+
+    const array = Array.isArray(value);
+    if ((!array && !isPlainObject(value)) || ancestors.has(value)) return undefined;
+    ancestors.add(value);
+    let copy;
+    if (array) {
+      copy = value.map(item => cloneResumeValue(item, ancestors) ?? null);
+    } else {
+      copy = {};
+      for (const [key, item] of Object.entries(value)) {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+        const cloned = cloneResumeValue(item, ancestors);
+        if (cloned !== undefined) copy[key] = cloned;
+      }
+    }
+    ancestors.delete(value);
+    return copy;
+  }
+
+  function uniqueStrings(values) {
+    return Array.isArray(values) ? [...new Set(values.map(trimmedString).filter(Boolean))] : [];
+  }
+
+  function normalizeResumeHistoryRecord(raw, fallbackIndex = 0, fallbackAt) {
+    if (!isResumeHistoryEntry(raw)) return null;
+    const parsedAt = Number.isFinite(raw.parsedAt) && raw.parsedAt > 0
+      ? raw.parsedAt : (fallbackAt ?? Date.now());
+    const updatedAt = Number.isFinite(raw.updatedAt) && raw.updatedAt > 0 ? raw.updatedAt : parsedAt;
+    return {
+      id: trimmedString(raw.id) || `resume-${parsedAt}-${fallbackIndex}`,
+      fileName: trimmedString(raw.fileName) || '简历数据',
+      parsedAt,
+      updatedAt,
+      parsedByLabel: trimmedString(raw.parsedByLabel) || '本地解析',
+      data: normalizeResumeHistoryData(raw.data),
+      warnings: uniqueStrings(raw.warnings),
+      syncedCardKeys: uniqueStrings(raw.syncedCardKeys),
+    };
+  }
+
+  function* resumeHistoryEntries(rawList, fallbackAt) {
+    if (!Array.isArray(rawList)) return;
+    for (let index = 0; index < rawList.length; index++) {
+      const raw = rawList[index];
+      const record = normalizeResumeHistoryRecord(raw, index, fallbackAt);
+      if (!record) continue;
+      const identity = trimmedString(raw.id) ? `id:${record.id}` : `legacy:${record.fileName}|${record.parsedAt}`;
+      yield [identity, record];
+    }
+  }
+
+  function sortedResumeHistory(records) {
+    const reserved = new Set(records.map(record => record.id));
+    const assigned = new Set();
+    const nextSuffix = new Map();
+    for (const record of records) {
+      const id = record.id;
+      if (assigned.has(id)) {
+        let suffix = nextSuffix.get(id) ?? 2;
+        while (reserved.has(`${id}-${suffix}`)) suffix++;
+        record.id = `${id}-${suffix}`;
+        nextSuffix.set(id, suffix + 1);
+      }
+      assigned.add(record.id);
+    }
+    return records.sort((a, b) => b.parsedAt - a.parsedAt);
+  }
+
+  function normalizeResumeHistoryList(rawList) {
+    return collectResumeHistory(rawList);
+  }
+
+  function collectResumeHistory(rawList, fallbackAt, onIdentity) {
+    const records = [];
+    for (const [identity, record] of resumeHistoryEntries(rawList, fallbackAt)) {
+      records.push(record);
+      onIdentity?.(identity);
+    }
+    return sortedResumeHistory(records);
+  }
+
+  function backupCounts(data) {
+    const counts = { jobs: 0, hidden: 0, seen: 0, tabs: 0, presets: 0, resumeHistory: 0, settings: 0 };
+    for (const key of Object.keys(data)) {
+      if (key.startsWith('job:')) counts.jobs++;
+      else if (key.startsWith('hidden:')) counts.hidden++;
+      else if (key.startsWith('seen:')) counts.seen++;
+      else if (BACKUP_SETTINGS.has(key)) counts.settings++;
+    }
+    counts.tabs = data.tabFilters ? Object.keys(data.tabFilters).length : 0;
+    counts.presets = Array.isArray(data.presets) ? data.presets.length : 0;
+    counts.resumeHistory = data[RESUME_HISTORY_KEY]?.length ?? 0;
+    return counts;
+  }
+
+  function exportBackupPayload(allStorage, options = {}) {
+    const data = {};
+    for (const [key, value] of Object.entries(allStorage)) {
+      if (!isBackupKey(key)) continue;
+      if (key === RESUME_HISTORY_KEY) {
+        if (options.includeResumeHistory === false) continue;
+        data[key] = normalizeResumeHistoryList(value);
+      } else {
+        data[key] = value;
+      }
+    }
+    return {
+      app: BACKUP_APP,
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      extensionVersion: trimmedString(options.extensionVersion),
+      exportedAt: Date.now(),
+      counts: backupCounts(data),
+      data,
+    };
   }
 
   function normalizeBackupPresets(presets) {
@@ -770,14 +963,45 @@
     }
   }
 
+  const BACKUP_CARD_FIELDS = ['title', 'company', 'salary', 'area', 'url'];
+
   function normalizeBackupCardState(value) {
     if (Number.isFinite(value)) return value;
     if (!isPlainObject(value) || !Number.isFinite(value.ts)) return undefined;
     const card = { ts: value.ts };
-    for (const key of ['title', 'company', 'salary', 'area', 'url']) {
+    for (const key of BACKUP_CARD_FIELDS) {
       if (typeof value[key] === 'string') card[key] = value[key];
     }
     return card;
+  }
+
+  function normalizeBackupValue(key, value, fallbackAt) {
+    if (BACKUP_SETTINGS.has(key)) return normalizeBackupSetting(key, value);
+    const match = BACKUP_RECORD_KEY.exec(key);
+    if (!match) return undefined;
+    const id = key.slice(match[0].length);
+    if (!id.trim()) return undefined;
+    if (match[1] !== 'job') return normalizeBackupCardState(value);
+    if (!isPlainObject(value)) return undefined;
+    const job = normalizeJobRecord(value, id, fallbackAt);
+    return job?.id === id ? job : undefined;
+  }
+
+  function normalizeBackupData(source, fallbackAt, onResumeIdentity, omitUntouchedDemos = false) {
+    const data = {};
+    for (const [key, value] of Object.entries(source ?? {})) {
+      if (key === RESUME_HISTORY_KEY) {
+        if (!Array.isArray(value)) continue;
+        const records = collectResumeHistory(value, fallbackAt, onResumeIdentity);
+        if (records.length || !value.length) data[key] = records;
+        continue;
+      }
+      const normalized = normalizeBackupValue(key, value, fallbackAt);
+      if (normalized === undefined) continue;
+      if (omitUntouchedDemos && key.startsWith('job:') && isUntouchedDemoJob(normalized)) continue;
+      data[key] = normalized;
+    }
+    return data;
   }
 
   function parseBackupPayload(raw) {
@@ -790,44 +1014,297 @@
     }
     if (!isPlainObject(raw)) return { ok: false, error: '备份必须是 JSON 对象。' };
 
-    let source = raw;
-    if (Object.hasOwn(raw, 'data')) {
+    const wrapped = Object.hasOwn(raw, 'data');
+    if (wrapped) {
+      if (raw.app !== BACKUP_APP) return { ok: false, error: '备份不属于「新岗」。' };
+      if (![1, 2, 3].includes(raw.schemaVersion)) return { ok: false, error: '不支持此备份版本。' };
       if (!isPlainObject(raw.data)) return { ok: false, error: '备份的 data 字段必须是 JSON 对象。' };
-      source = raw.data;
     } else if (!Object.keys(raw).some(isBackupKey)) {
       return { ok: false, error: '未找到可识别的「新岗」备份数据。' };
     }
 
+    const source = wrapped ? raw.data : raw;
+    if (Object.hasOwn(source, RESUME_HISTORY_KEY) && !Array.isArray(source[RESUME_HISTORY_KEY])) {
+      return { ok: false, error: '备份的简历历史必须是数组。' };
+    }
+    const fallbackAt = Number.isFinite(raw.exportedAt) && raw.exportedAt > 0 ? raw.exportedAt : BACKUP_FALLBACK_AT;
+    const data = normalizeBackupData(source, fallbackAt);
+    if (Object.keys(source).length > 0 && Object.keys(data).length === 0) {
+      return { ok: false, error: '备份中没有可恢复的「新岗」数据。' };
+    }
+    return {
+      ok: true,
+      schemaVersion: Number.isFinite(raw.schemaVersion) ? raw.schemaVersion : 1,
+      exportedAt: Number.isFinite(raw.exportedAt) ? raw.exportedAt : null,
+      data,
+      stats: backupCounts(data),
+    };
+  }
+
+  function sameBackupValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' ||
+        Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length &&
+      keys.every(key => Object.hasOwn(b, key) && sameBackupValue(a[key], b[key]));
+  }
+
+  const DEMO_JOB_FIELDS = ['title', 'company', 'salary', 'area', 'stage', 'nextStep', 'memo', 'jdText'];
+
+  function isUntouchedDemoJob(job) {
+    if (!job?.id.startsWith('demo-')) return false;
+    const template = DEMO_JOB_RECORDS.find(record => record.id === job.id);
+    return Boolean(template && DEMO_JOB_FIELDS.every(key => job[key] === template[key]) &&
+      job.annotations.length === template.annotations.length &&
+      template.annotations.every(({ quote, note, color }, index) => {
+        const annotation = job.annotations[index];
+        return annotation.quote === quote && annotation.note === note && annotation.color === color;
+      }));
+  }
+
+  function hasUserData(storageMap) {
+    for (const [key, value] of Object.entries(storageMap ?? {})) {
+      const match = BACKUP_RECORD_KEY.exec(key);
+      if (match) {
+        const id = key.slice(match[0].length).trim();
+        if (id && (match[1] !== 'job' || !id.startsWith('demo-') ||
+            !isUntouchedDemoJob(normalizeBackupValue(key, value, BACKUP_FALLBACK_AT)))) return true;
+      }
+      if (key === RESUME_HISTORY_KEY && Array.isArray(value) && value.some(isResumeHistoryEntry)) return true;
+      if (!BACKUP_SETTINGS.has(key)) continue;
+      const setting = normalizeBackupSetting(key, value);
+      if (setting === undefined) continue;
+      switch (key) {
+        case 'hideSeen':
+          if (!setting) return true;
+          break;
+        case 'showManualHidden':
+          if (setting) return true;
+          break;
+        case 'greetingTemplates':
+          if (!sameBackupValue(setting, DEFAULT_GREETING_TEMPLATES)) return true;
+          break;
+        case 'highlightRules':
+          if (!sameBackupValue(setting, DEFAULT_HIGHLIGHT_RULES)) return true;
+          break;
+        case 'tabFilters':
+          if (Object.keys(setting).length) return true;
+          break;
+        case 'presets':
+        case 'blockedCompanies':
+          if (setting.length) return true;
+          break;
+        default:
+          if (hasTerms(setting)) return true;
+      }
+    }
+    return false;
+  }
+
+  // Comparison and merge must not manufacture a newer record from a missing timestamp.
+  const BACKUP_FALLBACK_AT = 1;
+
+  function diffBackupState(localStorageMap, incomingData) {
+    const localResumeIds = new Set();
+    const local = normalizeBackupData(localStorageMap, BACKUP_FALLBACK_AT, id => localResumeIds.add(id), true);
+    const resumeHistory = { added: 0, unchanged: 0 };
+    const incoming = normalizeBackupData(incomingData, BACKUP_FALLBACK_AT, id => {
+      if (localResumeIds.has(id)) resumeHistory.unchanged++;
+      else resumeHistory.added++;
+    }, true);
+    const jobs = { added: 0, updated: 0, localNewer: 0, unchanged: 0, removedOnReplace: 0 };
+    let seenAdded = 0;
+    let hiddenAdded = 0;
+    let settingsChanged = 0;
+    for (const [key, record] of Object.entries(incoming)) {
+      const existed = Object.hasOwn(local, key);
+      if (key.startsWith('job:')) {
+        if (!existed) jobs.added++;
+        else if (sameBackupValue(local[key], record)) jobs.unchanged++;
+        else if (local[key].updatedAt > record.updatedAt) jobs.localNewer++;
+        else jobs.updated++;
+      } else if (key.startsWith('seen:') && !existed) seenAdded++;
+      else if (key.startsWith('hidden:') && !existed) hiddenAdded++;
+      else if (BACKUP_SETTINGS.has(key) && !sameBackupValue(local[key], record)) settingsChanged++;
+    }
+    for (const key of Object.keys(local)) {
+      if (key.startsWith('job:') && !Object.hasOwn(incoming, key)) jobs.removedOnReplace++;
+    }
+
+    return {
+      localCounts: backupCounts(local),
+      incomingCounts: backupCounts(incoming),
+      jobs, resumeHistory, seenAdded, hiddenAdded, settingsChanged,
+      hasConflict: Object.keys(incoming).length > 0 && hasUserData(localStorageMap),
+    };
+  }
+
+  function unionBy(local, incoming, keyFor, resolve) {
+    const items = new Map();
+    for (const list of [local, incoming]) {
+      for (const item of list) {
+        const key = keyFor(item);
+        if (!items.has(key)) items.set(key, item);
+        else if (resolve) items.set(key, resolve(items.get(key), item));
+      }
+    }
+    return [...items.values()];
+  }
+
+  function mergeBackupJobs(local, incoming) {
+    const preferIncoming = incoming.updatedAt >= local.updatedAt;
+    return {
+      ...(preferIncoming ? incoming : local),
+      createdAt: Math.min(local.createdAt, incoming.createdAt),
+      updatedAt: Math.max(local.updatedAt, incoming.updatedAt),
+      annotations: unionBy(local.annotations, incoming.annotations, item => item.id,
+        (a, b) => (b.createdAt > a.createdAt || (b.createdAt === a.createdAt && preferIncoming)) ? b : a),
+      stageHistory: unionBy(local.stageHistory, incoming.stageHistory, item => `${item.stage}:${item.at}`)
+        .sort((a, b) => a.at - b.at),
+    };
+  }
+
+  function mergeBackupCardState(local, incoming) {
+    const localIsNumber = typeof local === 'number';
+    const incomingIsNumber = typeof incoming === 'number';
+    const localTs = localIsNumber ? local : local.ts;
+    const incomingTs = incomingIsNumber ? incoming : incoming.ts;
+    if (localIsNumber !== incomingIsNumber) {
+      const card = localIsNumber ? incoming : local;
+      if (BACKUP_CARD_FIELDS.some(key => Object.hasOwn(card, key))) {
+        const ts = Math.max(localTs, incomingTs);
+        return ts === card.ts ? card : { ...card, ts };
+      }
+    }
+    if (localTs !== incomingTs) return incomingTs > localTs ? incoming : local;
+    return incomingIsNumber ? local : incoming;
+  }
+
+  function mergeResumeHistory(local, incoming) {
+    const records = new Map();
+    for (const list of [local, incoming]) {
+      for (const [identity, record] of resumeHistoryEntries(list, BACKUP_FALLBACK_AT)) {
+        const previous = records.get(identity);
+        if (!previous) {
+          records.set(identity, record);
+          continue;
+        }
+        const previousTs = Math.max(previous.updatedAt, previous.parsedAt);
+        const recordTs = Math.max(record.updatedAt, record.parsedAt);
+        if (recordTs < previousTs) continue;
+        if (recordTs === previousTs) {
+          record.syncedCardKeys = [...new Set([...previous.syncedCardKeys, ...record.syncedCardKeys])];
+        }
+        records.set(identity, record);
+      }
+    }
+    return sortedResumeHistory([...records.values()]);
+  }
+
+  function mergeGreetingTemplates(local, incoming) {
+    const valid = item => isPlainObject(item) && trimmedString(item.text);
+    const templates = unionBy(
+      Array.isArray(local) ? local.filter(valid) : [],
+      Array.isArray(incoming) ? incoming.filter(valid) : [],
+      item => {
+        const id = trimmedString(item.id);
+        return id ? `id:${id}` : `legacy:${trimmedString(item.name)}|${trimmedString(item.text)}`;
+      },
+    );
+    const normalized = normalizeGreetingTemplates(templates);
+    const usedIds = new Set(templates.map(item => trimmedString(item.id)).filter(Boolean));
+    normalized.forEach((item, index) => {
+      if (trimmedString(templates[index].id)) return;
+      const base = item.id;
+      for (let suffix = 2; usedIds.has(item.id); suffix++) item.id = `${base}-${suffix}`;
+      usedIds.add(item.id);
+    });
+    return normalized;
+  }
+
+  function mergeTabFilters(local, incoming, preferIncoming) {
+    const filters = { ...local };
+    for (const [tab, incomingFilter] of Object.entries(incoming ?? {})) {
+      if (!local || !Object.hasOwn(local, tab)) {
+        filters[tab] = incomingFilter;
+        continue;
+      }
+      const preferred = preferIncoming ? incomingFilter : local[tab];
+      const merged = { ...(preferIncoming ? local[tab] : incomingFilter) };
+      for (const [key, value] of Object.entries(preferred)) {
+        const filled = typeof value === 'string' ? value !== '' : Array.isArray(value) ? value.length > 0 : value !== null;
+        if (filled) merged[key] = value;
+      }
+      filters[tab] = normalizeTabFilter(merged);
+    }
+    return filters;
+  }
+
+  function mergeTerms(local, incoming) {
+    return parseTerms(`${local ?? ''},${incoming ?? ''}`).join(', ');
+  }
+
+  function mergeBackupPayloads(localStorageMap, incomingData, options = {}) {
+    const local = localStorageMap ?? {};
+    const incoming = incomingData ?? {};
     const data = {};
-    const stats = { jobs: 0, hidden: 0, seen: 0, tabs: 0, presets: 0 };
-    for (const [key, value] of Object.entries(source)) {
-      if (BACKUP_SETTINGS.has(key)) {
-        const setting = normalizeBackupSetting(key, value);
-        if (setting !== undefined) data[key] = setting;
+    const preferIncoming = options.incomingExportedAt >= (options.localUpdatedAt || 0);
+    for (const key of new Set([...Object.keys(local), ...Object.keys(incoming)])) {
+      if (!isBackupKey(key)) continue;
+      const localValue = Object.hasOwn(local, key) ? local[key] : undefined;
+      const incomingValue = Object.hasOwn(incoming, key) ? incoming[key] : undefined;
+      if (key === RESUME_HISTORY_KEY) {
+        data[key] = mergeResumeHistory(localValue, incomingValue);
+        continue;
+      }
+      if (key === 'greetingTemplates') {
+        if (Array.isArray(localValue) || Array.isArray(incomingValue)) {
+          data[key] = mergeGreetingTemplates(localValue, incomingValue);
+        }
         continue;
       }
 
-      const match = BACKUP_RECORD_KEY.exec(key);
-      if (!match) continue;
-      const [, kind] = match;
-      const id = key.slice(match[0].length);
-      if (!id.trim()) continue;
-      if (kind === 'job') {
-        if (!isPlainObject(value)) continue;
-        const job = normalizeJobRecord(value, id);
-        if (job.id !== id) continue;
-        data[key] = job;
-        stats.jobs++;
-      } else {
-        const card = normalizeBackupCardState(value);
-        if (card === undefined) continue;
-        data[key] = card;
-        stats[kind]++;
+      const a = normalizeBackupValue(key, localValue, BACKUP_FALLBACK_AT);
+      const b = normalizeBackupValue(key, incomingValue, BACKUP_FALLBACK_AT);
+      if (a === undefined && b === undefined) continue;
+      switch (key) {
+        case 'blockedCompanies':
+          data[key] = unionBy(a ?? [], b ?? [], item => item.toLowerCase());
+          break;
+        case 'presets':
+          data[key] = unionBy(a ?? [], b ?? [], item => presetKey(item.url, item.includeAreas, item.excludeAreas));
+          break;
+        case 'highlightRules':
+          data[key] = {
+            positive: mergeTerms(a?.positive, b?.positive),
+            negative: mergeTerms(a?.negative, b?.negative),
+          };
+          break;
+        case 'exclude':
+        case 'includeAreas':
+        case 'excludeAreas':
+          data[key] = mergeTerms(a, b);
+          break;
+        case 'tabFilters':
+          data[key] = mergeTabFilters(a, b, preferIncoming);
+          break;
+        default:
+          if (a === undefined || b === undefined) data[key] = b ?? a;
+          else if (key.startsWith('job:')) data[key] = mergeBackupJobs(a, b);
+          else if (BACKUP_RECORD_KEY.test(key)) data[key] = mergeBackupCardState(a, b);
+          else data[key] = b;
       }
     }
-    stats.tabs = data.tabFilters ? Object.keys(data.tabFilters).length : 0;
-    stats.presets = data.presets?.length ?? 0;
-    return { ok: true, data, stats };
+    return { data, stats: backupCounts(data) };
+  }
+
+  function computeReplaceChanges(localStorageMap, incomingData) {
+    return {
+      toSet: { ...incomingData },
+      toRemove: Object.keys(localStorageMap || {}).filter(key =>
+        isBackupKey(key) && !Object.hasOwn(incomingData, key)),
+    };
   }
 
   globalThis.JobCore = {
@@ -840,6 +1317,8 @@
     parseSalaryRange, normalizeExperienceTag, normalizeDegreeTag, cardFilterReason,
     JOB_STAGES, JOB_STAGE_MAP, jobStageLabel, normalizeAnnotation, normalizeJobRecord, transitionJobStage,
     jobMarkdownFilename, formatDateTime, renderJobMarkdown, renderSummaryMarkdown, renderSummaryCsv,
-    DEMO_JOB_RECORDS, BACKUP_SCHEMA_VERSION, exportBackupPayload, parseBackupPayload,
+    DEMO_JOB_RECORDS, RESUME_HISTORY_KEY, VAULT_META_KEY, BACKUP_SCHEMA_VERSION, isVaultReady, isBackupKey,
+    normalizeResumeHistoryRecord, normalizeResumeHistoryList, exportBackupPayload, parseBackupPayload,
+    hasUserData, diffBackupState, mergeBackupPayloads, computeReplaceChanges,
   };
 })();

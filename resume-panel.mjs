@@ -17,7 +17,9 @@ const PANEL_SCOPE_KEY = new URLSearchParams(location.search).get('bind') || 'def
 const RESUME_URL_RE = /^https:\/\/www\.zhipin\.com\/web\/geek\/resume\/?(?:[?#].*)?$/;
 const LONG_FIELD_THRESHOLD = 140;
 const HISTORY_STORAGE_KEY = 'newgang:resumeHistory';
-const MAX_HISTORY_RECORDS = 10;
+const VAULT_META_KEY = 'newgang:vaultMeta';
+const HISTORY_PAGE_SIZE = 10;
+const HISTORY_QUOTA_STATUS = '本地存储空间已满，未删除旧记录，请先清理不需要的简历记录或检查本地目录同步';
 const EDIT_SAVE_DEBOUNCE_MS = 400;
 const CLEAR_CONFIRM_TIMEOUT_MS = 3500;
 
@@ -32,6 +34,10 @@ const SECTION_META = [
 ];
 
 const DOM = {
+  vaultGate: document.getElementById('vault-gate'),
+  vaultGateTitle: document.getElementById('vault-gate-title'),
+  vaultGateDesc: document.getElementById('vault-gate-desc'),
+  vaultGateBtn: document.getElementById('vault-gate-btn'),
   syncProgressPill: document.getElementById('sync-progress-pill'),
   connectionPill: document.getElementById('connection-pill'),
   connectionDot: document.getElementById('connection-dot'),
@@ -94,6 +100,12 @@ const DOM = {
   clearHistoryBtn: document.getElementById('clear-history-btn'),
   closeHistoryBtn: document.getElementById('close-history-btn'),
   historyList: document.getElementById('history-list'),
+  historyMoreBtn: el('button', {
+    type: 'button',
+    className: 'btn btn-ghost',
+    attrs: { 'aria-controls': 'history-list' },
+    style: { margin: '0 10px 10px' },
+  }),
   resumeView: document.getElementById('resume-view'),
   resumeNotesBox: document.getElementById('resume-notes-box'),
   sectionNavBar: document.getElementById('section-nav-bar'),
@@ -149,6 +161,7 @@ const state = {
 
   // Local parse history (chrome.storage.local)
   history: [],
+  historyVisibleCount: HISTORY_PAGE_SIZE,
   historyReady: false,
   historyLoading: false,
   historyLoadFailed: false,
@@ -156,8 +169,10 @@ const state = {
   pendingOutcomeRecordId: null,
   pendingOutcomeMeta: null,
   activeHistoryId: null,
+  activeHistoryData: null, // Last stored data applied to the form, separate from the editable copy.
   historyOpen: false,
   hasPendingEditSave: false,
+  editRevision: 0,
   pendingDiscardSwitchId: null,
   pendingDiscardTimerId: null,
   editSaveTimerId: null,
@@ -390,11 +405,9 @@ function clearCardFeedbackOnEdit(cardKey, inputEl) {
   const hadFeedback = state.fillFeedbackByCard.delete(cardKey);
   const hadRestored = state.restoredSyncedCards.delete(cardKey);
   if (state.activeHistoryId) {
+    state.autoLoadedHistory = false;
     state.hasPendingEditSave = true;
-    const activeRec = state.history.find((item) => item.id === state.activeHistoryId);
-    if (activeRec && Array.isArray(activeRec.syncedCardKeys)) {
-      activeRec.syncedCardKeys = activeRec.syncedCardKeys.filter((k) => k !== cardKey);
-    }
+    state.editRevision += 1;
   }
   if (hadFeedback || hadRestored) {
     const cardEl = inputEl?.closest?.('.entry-card');
@@ -417,6 +430,8 @@ function clearCardFeedbackOnEdit(cardKey, inputEl) {
 // ---- Local Parse History Persistence (chrome.storage.local only) ----
 
 let historyMutationQueue = Promise.resolve();
+let historyStorageRevision = 0;
+let activeEditSave = null;
 
 function getLocalStorage() {
   return typeof chrome !== 'undefined' && chrome.storage?.local ? chrome.storage.local : null;
@@ -487,7 +502,6 @@ function sanitizeStoredHistoryList(rawList) {
   const seenIds = new Set();
   const validRecords = [];
   for (const entry of rawList) {
-    if (validRecords.length >= MAX_HISTORY_RECORDS) break;
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const checked = validateResumePayload(entry.data);
     if (!checked.ok) continue;
@@ -503,10 +517,13 @@ function sanitizeStoredHistoryList(rawList) {
       ? [...new Set(entry.syncedCardKeys.filter((k) => typeof k === 'string' && k.trim()))]
       : [];
 
+    const parsedAt = Number.isFinite(entry.parsedAt) && entry.parsedAt > 0 ? entry.parsedAt : Date.now();
+    const updatedAt = Number.isFinite(entry.updatedAt) && entry.updatedAt > 0 ? entry.updatedAt : parsedAt;
     validRecords.push({
       id,
       fileName: typeof entry.fileName === 'string' && entry.fileName.trim() ? entry.fileName.trim() : '简历数据',
-      parsedAt: Number.isFinite(entry.parsedAt) && entry.parsedAt > 0 ? entry.parsedAt : Date.now(),
+      parsedAt,
+      updatedAt,
       parsedByLabel: typeof entry.parsedByLabel === 'string' && entry.parsedByLabel.trim() ? entry.parsedByLabel.trim() : '本地解析',
       data: checked.data,
       warnings,
@@ -517,24 +534,78 @@ function sanitizeStoredHistoryList(rawList) {
 }
 
 function serializeHistoryRecords(records) {
-  return records.slice(0, MAX_HISTORY_RECORDS).map((rec) => ({
-    id: String(rec.id),
-    fileName: String(rec.fileName || '简历数据'),
-    parsedAt: Number(rec.parsedAt) || Date.now(),
-    parsedByLabel: String(rec.parsedByLabel || '本地解析'),
-    data: cloneResumeData(rec.data),
-    warnings: Array.isArray(rec.warnings) ? rec.warnings.filter((w) => typeof w === 'string' && w.trim()) : [],
-    syncedCardKeys: Array.isArray(rec.syncedCardKeys)
-      ? [...new Set(rec.syncedCardKeys.filter((k) => typeof k === 'string' && k.trim()))]
-      : [],
-  }));
+  return records.map((rec) => {
+    const parsedAt = Number(rec.parsedAt) || Date.now();
+    const updatedAt = Number.isFinite(rec.updatedAt) && rec.updatedAt > 0 ? rec.updatedAt : parsedAt;
+    return {
+      id: String(rec.id),
+      fileName: String(rec.fileName || '简历数据'),
+      parsedAt,
+      updatedAt,
+      parsedByLabel: String(rec.parsedByLabel || '本地解析'),
+      data: cloneResumeData(rec.data),
+      warnings: Array.isArray(rec.warnings) ? rec.warnings.filter((w) => typeof w === 'string' && w.trim()) : [],
+      syncedCardKeys: Array.isArray(rec.syncedCardKeys)
+        ? [...new Set(rec.syncedCardKeys.filter((k) => typeof k === 'string' && k.trim()))]
+        : [],
+    };
+  });
+}
+
+function isHistoryQuotaError(error) {
+  return /quota/i.test(typeof error === 'string' ? error : `${error?.name ?? ''} ${error?.message ?? ''}`);
+}
+
+function showHistorySaveError(error, fallback) {
+  if (isHistoryQuotaError(error)) {
+    showStatus(HISTORY_QUOTA_STATUS, 'danger');
+  } else {
+    showStatus(fallback, 'warn');
+  }
+}
+
+function showHistoryQuotaWarning(warning) {
+  if (!warning) return;
+  historyQuotaNoticeText.textContent = typeof warning === 'string'
+    ? warning
+    : '本地存储空间即将用尽，请清理不需要的简历记录或检查本地目录同步。';
+  historyQuotaNotice.hidden = false;
+}
+
+const historyQuotaNoticeText = el('p', { className: 'status-banner-text' });
+const historyQuotaNotice = el('div', {
+  className: 'status-banner is-warn',
+  attrs: { role: 'status', hidden: '' },
+}, [
+  historyQuotaNoticeText,
+  el('button', {
+    type: 'button',
+    className: 'status-dismiss-btn',
+    text: '×',
+    attrs: { 'aria-label': '关闭存储空间提示' },
+    on: { click: () => { historyQuotaNotice.hidden = true; } },
+  }),
+]);
+
+function updateHistoryAfterMutation(records, storageRevision) {
+  // A storage event during the request is newer than its starting snapshot.
+  if (storageRevision !== historyStorageRevision) return;
+  state.history = records;
+  state.historyReady = true;
+  state.historyLoadFailed = false;
+  renderImportArea();
+  renderHistoryPanel();
 }
 
 function enqueueHistoryMutation(mutator, { allowWithoutRead = false } = {}) {
   const storage = getLocalStorage();
-  if (!storage) return Promise.resolve(false);
+  if (!storage) {
+    showStatus('无法访问本机历史，当前修改仍保留在侧栏。', 'warn');
+    return Promise.resolve(false);
+  }
 
   const run = async () => {
+    const storageRevision = historyStorageRevision;
     let latest = [];
     if (!allowWithoutRead) {
       let res;
@@ -552,10 +623,9 @@ function enqueueHistoryMutation(mutator, { allowWithoutRead = false } = {}) {
 
     const next = mutator(latest);
     if (next === null || next === undefined) {
-      state.history = latest;
-      renderImportArea();
-      renderHistoryPanel();
-      return true;
+      updateHistoryAfterMutation(latest, storageRevision);
+      showStatus('要更新的本机记录已不存在，当前内容仍保留在侧栏。', 'warn');
+      return false;
     }
 
     const serialized = serializeHistoryRecords(next);
@@ -565,14 +635,10 @@ function enqueueHistoryMutation(mutator, { allowWithoutRead = false } = {}) {
       } else {
         await storage.set({ [HISTORY_STORAGE_KEY]: serialized });
       }
-      state.history = serialized;
-      state.historyReady = true;
-      state.historyLoadFailed = false;
-      renderImportArea();
-      renderHistoryPanel();
+      updateHistoryAfterMutation(serialized, storageRevision);
       return true;
-    } catch {
-      showStatus('本机历史记录保存失败（存储空间可能已满），当前会话数据仍保留在内存中。', 'warn');
+    } catch (error) {
+      showHistorySaveError(error, '本机历史记录保存失败，当前会话数据仍保留在内存中。');
       return false;
     }
   };
@@ -591,22 +657,24 @@ function cancelActiveHistorySave() {
 function mutateHistoryViaOwner(op, payload, fallbackMutator) {
   if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
     const run = async () => {
+      const storageRevision = historyStorageRevision;
       try {
         const res = await chrome.runtime.sendMessage({ type: 'resume:history:mutate', op, ...payload });
-        if (res?.ok) {
-          if (Array.isArray(res.records)) {
-            state.history = sanitizeStoredHistoryList(res.records);
-            state.historyReady = true;
-            state.historyLoadFailed = false;
-            renderImportArea();
-            renderHistoryPanel();
+        showHistoryQuotaWarning(res?.quotaWarning);
+        if (res?.ok === true) {
+          if (Array.isArray(res.records) && storageRevision === historyStorageRevision) {
+            updateHistoryAfterMutation(sanitizeStoredHistoryList(res.records), storageRevision);
+          }
+          if (res.skipped) {
+            showStatus('要更新的本机记录已不存在，当前内容仍保留在侧栏。', 'warn');
+            return false;
           }
           return true;
         }
-        showStatus('本机历史记录保存失败（存储空间可能已满或读取受阻），当前会话数据仍保留在内存中。', 'warn');
+        showHistorySaveError(res?.error, '本机历史记录保存失败，当前会话数据仍保留在内存中。');
         return false;
-      } catch {
-        showStatus('本机历史记录保存失败，请稍后重试。', 'warn');
+      } catch (error) {
+        showHistorySaveError(error, '本机历史记录保存失败，请稍后重试。');
         return false;
       }
     };
@@ -616,53 +684,66 @@ function mutateHistoryViaOwner(op, payload, fallbackMutator) {
   return enqueueHistoryMutation(fallbackMutator, { allowWithoutRead: op === 'clear' });
 }
 
-function syncActiveHistoryRecord({ onlyIfPending = false } = {}) {
-  if (!state.activeHistoryId || !state.resumeData) return { saved: false, invalidReason: '' };
-  if (onlyIfPending && !state.hasPendingEditSave) return { saved: true, invalidReason: '' };
+async function syncActiveHistoryRecord() {
+  if (!state.hasPendingEditSave) return { saved: true, invalidReason: '' };
+  if (!vaultReadyState) {
+    return { saved: false, invalidReason: '本地数据目录未就绪，已暂停保存修改。' };
+  }
   const recordId = state.activeHistoryId;
-  const activeRec = state.history.find((item) => item.id === recordId);
-  if (!activeRec) {
-    state.hasPendingEditSave = false;
-    return { saved: false, invalidReason: '' };
+  const revision = state.editRevision;
+  if (activeEditSave?.recordId === recordId && activeEditSave.revision === revision) {
+    return activeEditSave.result;
   }
 
-  const nextSyncedKeys = collectHistoricalSyncedCardKeys(state.resumeData);
   const checked = validateResumePayload(state.resumeData);
   if (!checked.ok) {
     const reason = checked.errors.slice(0, 2).map((e) => e.message).join('；');
     return { saved: false, invalidReason: reason };
   }
 
-  const clonedData = cloneResumeData(checked.data);
-  activeRec.data = clonedData;
-  activeRec.syncedCardKeys = nextSyncedKeys;
-  state.hasPendingEditSave = false;
-
-  mutateHistoryViaOwner(
+  const data = checked.data;
+  const syncedCardKeys = collectHistoricalSyncedCardKeys(data);
+  const result = mutateHistoryViaOwner(
     'update',
-    { id: recordId, data: clonedData, syncedCardKeys: nextSyncedKeys },
+    { id: recordId, data, syncedCardKeys },
     (latest) => {
       const idx = latest.findIndex((item) => item.id === recordId);
       if (idx === -1) return null;
       const updated = [...latest];
-      updated[idx] = { ...updated[idx], data: clonedData, syncedCardKeys: nextSyncedKeys };
+      updated[idx] = { ...updated[idx], data, syncedCardKeys };
       return updated;
     }
-  );
-  return { saved: true, invalidReason: '' };
+  ).then((saved) => {
+    if (activeEditSave?.result === result) activeEditSave = null;
+    if (saved && state.hasPendingEditSave && state.activeHistoryId === recordId && state.editRevision === revision) {
+      state.hasPendingEditSave = false;
+      state.activeHistoryData = data;
+    }
+    return { saved, invalidReason: '' };
+  });
+  activeEditSave = { recordId, revision, result };
+  return result;
 }
 
 function scheduleActiveHistorySave() {
   cancelActiveHistorySave();
   state.editSaveTimerId = window.setTimeout(() => {
     state.editSaveTimerId = null;
-    syncActiveHistoryRecord({ onlyIfPending: true });
+    syncActiveHistoryRecord();
   }, EDIT_SAVE_DEBOUNCE_MS);
 }
 
-function flushActiveHistorySave(opts) {
+function flushActiveHistorySave() {
   cancelActiveHistorySave();
-  return syncActiveHistoryRecord(opts);
+  return syncActiveHistoryRecord();
+}
+
+async function saveEditsBeforeChangingView() {
+  const { saved, invalidReason } = await flushActiveHistorySave();
+  if (invalidReason) {
+    showStatus(`部分修改格式不符合校验规则，暂未写入本机历史：${invalidReason}`, 'warn');
+  }
+  return saved && !state.hasPendingEditSave;
 }
 
 function disarmClearHistory() {
@@ -688,15 +769,16 @@ function recordParseResult({ fileName, parsedByLabel, data, warnings }) {
     warnings: Array.isArray(warnings) ? [...warnings] : [],
     syncedCardKeys: [],
   };
-  state.history = [record, ...state.history.filter((item) => item.id !== record.id)].slice(0, MAX_HISTORY_RECORDS);
+  state.history = [record, ...state.history.filter((item) => item.id !== record.id)];
   state.activeHistoryId = record.id;
+  state.activeHistoryData = record.data;
   state.restoredSyncedCards = new Set();
   state.historyOpen = false;
 
   mutateHistoryViaOwner(
     'prepend',
     { record },
-    (latest) => [record, ...latest.filter((item) => item.id !== record.id)].slice(0, MAX_HISTORY_RECORDS)
+    (latest) => [record, ...latest.filter((item) => item.id !== record.id)]
   );
 }
 
@@ -712,6 +794,7 @@ function resetActiveResumeState() {
   state.resumeWarnings = [];
   state.parsedByLabel = '';
   state.activeHistoryId = null;
+  state.activeHistoryData = null;
   state.restoredSyncedCards.clear();
   state.importExpanded = true;
   state.activeFilter = 'all';
@@ -724,42 +807,43 @@ function resetActiveResumeState() {
   DOM.pdfFileInput.value = '';
 }
 
-function loadHistoryRecord(recordId, { silent = false, animate = true, auto = false } = {}) {
-  if (state.isBusy) return;
-  const record = state.history.find((item) => item.id === recordId);
-  if (!record) return;
+async function loadHistoryRecord(recordId, { silent = false, animate = true, auto = false } = {}) {
+  if (state.isBusy) return false;
+  let record = state.history.find((item) => item.id === recordId);
+  if (!record) return false;
 
   disarmClearHistory();
-  if (state.activeHistoryId && state.activeHistoryId !== recordId && state.hasPendingEditSave) {
-    const saveResult = flushActiveHistorySave({ onlyIfPending: true });
-    if (saveResult.invalidReason) {
-      if (state.pendingDiscardSwitchId !== recordId) {
+  if (state.hasPendingEditSave && (silent || state.pendingDiscardSwitchId !== recordId)) {
+    const activeId = state.activeHistoryId;
+    const { saved, invalidReason } = await flushActiveHistorySave();
+    if (invalidReason) {
+      if (!silent) {
         clearPendingDiscardSwitch();
         state.pendingDiscardSwitchId = recordId;
         state.pendingDiscardTimerId = window.setTimeout(() => {
           state.pendingDiscardTimerId = null;
           state.pendingDiscardSwitchId = null;
         }, 6000);
-        showStatus(
-          `当前修改未通过校验（${saveResult.invalidReason}），已阻止切换以免丢失；请先修正，或再次点击「${record.fileName}」放弃修改并切换。`,
-          'warn'
-        );
-        return;
       }
-      state.hasPendingEditSave = false;
+      showStatus(
+        silent
+          ? `当前修改未通过校验（${invalidReason}），已保留当前简历。`
+          : `当前修改未通过校验（${invalidReason}），请先修正，或再次点击「${record.fileName}」放弃修改并切换。`,
+        'warn'
+      );
     }
-  } else {
-    cancelActiveHistorySave();
+    if (!saved || state.hasPendingEditSave || state.isBusy || state.activeHistoryId !== activeId) return false;
+    record = state.history.find((item) => item.id === recordId);
+    if (!record) return false;
   }
+  cancelActiveHistorySave();
   clearPendingDiscardSwitch();
 
-  const checked = validateResumePayload(record.data);
-  const nextData = checked.ok ? checked.data : record.data;
-
   state.activeHistoryId = record.id;
+  state.activeHistoryData = record.data;
   state.hasPendingEditSave = false;
   state.autoLoadedHistory = Boolean(auto);
-  state.resumeData = cloneResumeData(nextData);
+  state.resumeData = cloneResumeData(record.data);
   state.resumeWarnings = Array.isArray(record.warnings) ? [...record.warnings] : [];
   state.parsedByLabel = record.parsedByLabel || '本地解析';
   state.pdfFileName = record.fileName || '简历数据';
@@ -787,6 +871,7 @@ function loadHistoryRecord(recordId, { silent = false, animate = true, auto = fa
       window.requestAnimationFrame(() => scrollToSection(mapped));
     }
   }
+  return true;
 }
 
 function deleteHistoryRecord(recordId) {
@@ -824,6 +909,7 @@ function handleClearHistoryClick() {
   disarmClearHistory();
   clearPendingDiscardSwitch();
   state.history = [];
+  state.historyVisibleCount = HISTORY_PAGE_SIZE;
   state.historyOpen = false;
   if (state.activeHistoryId) {
     resetActiveResumeState();
@@ -833,20 +919,210 @@ function handleClearHistoryClick() {
   showStatus('已清空全部本机解析记录。', 'info');
 }
 
+function refreshActiveHistoryRecord(record) {
+  const dataChanged = record.data !== state.activeHistoryData
+    && JSON.stringify(record.data) !== JSON.stringify(state.activeHistoryData);
+  state.activeHistoryData = record.data;
+  const syncChanged = record.syncedCardKeys.length !== state.restoredSyncedCards.size
+    || record.syncedCardKeys.some((key) => !state.restoredSyncedCards.has(key));
+  const warningsChanged = JSON.stringify(record.warnings) !== JSON.stringify(state.resumeWarnings);
+  const sourceChanged = record.fileName !== state.pdfFileName || record.parsedByLabel !== state.parsedByLabel;
+  if (!dataChanged && !syncChanged && !warningsChanged && !sourceChanged) return false;
+
+  if (dataChanged) {
+    state.resumeData = cloneResumeData(record.data);
+    state.editingCardKey = null;
+    state.expandedFields.clear();
+  }
+  if (dataChanged || syncChanged) {
+    state.restoredSyncedCards = new Set(record.syncedCardKeys);
+    state.fillFeedbackByCard.clear();
+    state.pendingFillCardKey = null;
+  }
+  if (warningsChanged) state.resumeWarnings = [...record.warnings];
+  if (sourceChanged) {
+    state.pdfFileName = record.fileName;
+    state.parsedByLabel = record.parsedByLabel;
+    state.pdfPageCount = 0;
+    state.pdfText = '';
+    DOM.pdfFileInput.value = '';
+  }
+  return true;
+}
+
+// ---- Local Vault Binding-First Gate ----
+
+let vaultMetaRevision = 0;
+
+function isVaultReady(meta) {
+  return Boolean(
+    meta &&
+    meta.permissionState === 'granted' &&
+    String(meta.dirPath || '').trim() &&
+    String(meta.dirName || '').trim()
+  );
+}
+
+function getVaultGateCopy(meta) {
+  const permState = String(meta?.permissionState || 'bridge_missing');
+  const dirName = String(meta?.dirName || '').trim();
+  const lastError = String(meta?.lastError || '').trim();
+
+  if (permState === 'bridge_missing') {
+    return {
+      state: 'bridge_missing',
+      title: '请先安装本机存储桥接',
+      desc: '连接本机轻量桥接并绑定数据目录后，简历解析历史与求职数据才会自动落盘、永不掉线。',
+      btnText: '前往看板配置',
+    };
+  }
+  if (permState === 'needs_permission') {
+    return {
+      state: 'needs_permission',
+      title: '需要重新授权本地数据目录',
+      desc: dirName
+        ? `已绑定目录「${dirName}」的读写权限已失效，请前往看板重新授权，确保简历解析历史与回填记录自动落盘保存。`
+        : '本地数据目录的读写权限已失效，请前往看板重新授权，确保简历解析历史与回填记录自动落盘保存。',
+      btnText: '前往重新授权',
+    };
+  }
+  if (permState === 'conflict_empty_local') {
+    return {
+      state: 'conflict_empty_local',
+      title: '请先处理本地目录数据冲突',
+      desc: lastError || (dirName
+        ? `检测到目录「${dirName}」中已有金库备份，请先前往看板确认恢复或合并，避免覆盖历史记录。`
+        : '检测到本地目录已有金库备份，请先前往看板确认恢复或合并，避免覆盖历史记录。'),
+      btnText: '前往看板处理',
+    };
+  }
+  if (permState === 'missing_dir') {
+    return {
+      state: 'missing_dir',
+      title: '原本地数据目录不可用',
+      desc: dirName
+        ? `无法访问已绑定目录「${dirName}」（可能已被移动或删除），请前往看板重新选择本地目录。`
+        : '无法访问原本地数据目录（可能已被移动或删除），请前往看板重新选择本地目录。',
+      btnText: '前往重新绑定',
+    };
+  }
+  if (permState === 'io_error') {
+    return {
+      state: 'io_error',
+      title: '本地数据目录读写异常',
+      desc: lastError || '本地数据目录暂时无法正常读写，请前往看板检查目录状态后再继续使用。',
+      btnText: '前往看板检查',
+    };
+  }
+  return {
+    state: 'unbound',
+    title: '请先绑定本地数据目录',
+    desc: '绑定本地目录后，简历解析历史与回填记录才会自动落盘保存，避免丢失。',
+    btnText: '前往绑定目录',
+  };
+}
+
+let vaultReadyState = false;
+let panelRuntimeBooted = false;
+
+function ensurePanelRuntimeBooted() {
+  if (panelRuntimeBooted) return;
+  panelRuntimeBooted = true;
+  renderAll();
+  connectBridge();
+  loadHistoryFromStorage();
+  connectToBossTab();
+}
+
+function applyVaultGate(meta) {
+  const ready = isVaultReady(meta);
+  const wasReady = vaultReadyState;
+  vaultReadyState = ready;
+  document.body.dataset.vaultGate = ready ? 'ready' : 'gated';
+  if (!DOM.vaultGate) return;
+  DOM.vaultGate.hidden = ready;
+  if (ready) {
+    delete DOM.vaultGate.dataset.vaultState;
+    ensurePanelRuntimeBooted();
+    return;
+  }
+  if (wasReady) {
+    cancelActiveHistorySave();
+    stopAllParsing({ cancelRemote: false });
+  }
+  const copy = getVaultGateCopy(meta);
+  DOM.vaultGate.dataset.vaultState = copy.state;
+  if (DOM.vaultGateTitle) DOM.vaultGateTitle.textContent = copy.title;
+  if (DOM.vaultGateDesc) DOM.vaultGateDesc.textContent = copy.desc;
+  if (DOM.vaultGateBtn) DOM.vaultGateBtn.textContent = copy.btnText;
+}
+
+async function initVaultGate() {
+  const startRev = vaultMetaRevision;
+  let hasStoredMeta = false;
+  const storage = getLocalStorage();
+  if (storage) {
+    try {
+      const res = await storage.get(VAULT_META_KEY);
+      if (startRev !== vaultMetaRevision) return;
+      if (res && Object.hasOwn(res, VAULT_META_KEY) && res[VAULT_META_KEY] && typeof res[VAULT_META_KEY] === 'object') {
+        hasStoredMeta = true;
+        applyVaultGate(res[VAULT_META_KEY]);
+      }
+    } catch {
+      // Fall back to background status query.
+    }
+  }
+
+  if (!hasStoredMeta && startRev === vaultMetaRevision) {
+    applyVaultGate(null);
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'vault:getStatus' });
+      if (startRev !== vaultMetaRevision) return;
+      if (res?.ok && res.meta && typeof res.meta === 'object') {
+        applyVaultGate(res.meta);
+      }
+    } catch {
+      // Keep stored or default gate state when background query fails.
+    }
+  }
+}
+
 function bindStorageSyncListener() {
   if (typeof chrome === 'undefined' || !chrome.storage?.onChanged?.addListener) return;
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local' || !Object.hasOwn(changes, HISTORY_STORAGE_KEY)) return;
+    if (areaName !== 'local') return;
+    if (Object.hasOwn(changes, VAULT_META_KEY)) {
+      vaultMetaRevision += 1;
+      applyVaultGate(changes[VAULT_META_KEY]?.newValue || null);
+    }
+    if (!Object.hasOwn(changes, HISTORY_STORAGE_KEY)) return;
+    historyStorageRevision += 1;
     const validRecords = sanitizeStoredHistoryList(changes[HISTORY_STORAGE_KEY]?.newValue);
+    const activeId = state.activeHistoryId;
+    const activeRecord = activeId && validRecords.find((item) => item.id === activeId);
     state.history = validRecords;
     state.historyReady = true;
     state.historyLoadFailed = false;
-    if (state.activeHistoryId && !validRecords.some((item) => item.id === state.activeHistoryId)) {
-      state.activeHistoryId = null;
-      state.hasPendingEditSave = false;
-    }
     if (state.history.length === 0) {
+      state.historyVisibleCount = HISTORY_PAGE_SIZE;
       state.historyOpen = false;
+    }
+    if (activeId && !activeRecord) {
+      cancelActiveHistorySave();
+      clearPendingDiscardSwitch();
+      state.activeHistoryId = null;
+      state.activeHistoryData = null;
+      if (state.hasPendingEditSave) {
+        showStatus('当前记录已从本机历史移除，未保存的修改仍保留在侧栏。', 'warn');
+        state.hasPendingEditSave = false;
+      }
+    } else if (activeRecord && !state.hasPendingEditSave && refreshActiveHistoryRecord(activeRecord)) {
+      renderAll();
+      return;
     }
     renderImportArea();
     renderHistoryPanel();
@@ -857,20 +1133,22 @@ async function loadHistoryFromStorage() {
   const storage = getLocalStorage();
   if (!storage) return;
   state.historyLoading = true;
+  const storageRevision = historyStorageRevision;
   try {
     const res = await storage.get(HISTORY_STORAGE_KEY);
-    const validRecords = sanitizeStoredHistoryList(res?.[HISTORY_STORAGE_KEY]);
-    const wasReady = state.historyReady;
-    state.historyReady = true;
-    state.historyLoadFailed = false;
-    if (wasReady) {
-      state.history = validRecords;
-    } else {
-      const storageIds = new Set(validRecords.map((item) => item.id));
-      state.history = [
-        ...state.history.filter((item) => !storageIds.has(item.id)),
-        ...validRecords,
-      ].slice(0, MAX_HISTORY_RECORDS);
+    if (storageRevision === historyStorageRevision) {
+      const validRecords = sanitizeStoredHistoryList(res?.[HISTORY_STORAGE_KEY]);
+      if (state.historyReady || state.history.length === 0) {
+        state.history = validRecords;
+      } else {
+        const storageIds = new Set(validRecords.map((item) => item.id));
+        state.history = [
+          ...state.history.filter((item) => !storageIds.has(item.id)),
+          ...validRecords,
+        ];
+      }
+      state.historyReady = true;
+      state.historyLoadFailed = false;
     }
 
     if (state.isBusy || state.activeParseReqId) {
@@ -887,10 +1165,11 @@ async function loadHistoryFromStorage() {
       state.pendingOutcomeMeta = null;
       if (matched && state.connectionStatus !== 'route_left') {
         state.autoLoadedHistory = false;
-        if (state.activeHistoryId !== targetId || !state.resumeData) {
-          loadHistoryRecord(targetId, { silent: true, animate: true, auto: false });
+        if ((state.activeHistoryId === targetId && state.resumeData)
+          || await loadHistoryRecord(targetId, { silent: true, animate: true, auto: false })) {
+          showStatus(`后台解析已完成：「${meta?.fileName || matched.fileName}」已自动载入。`, 'ok');
         }
-        showStatus(`后台解析已完成：「${meta?.fileName || matched.fileName}」已自动载入。`, 'ok');
+        showHistoryQuotaWarning(meta?.quotaWarning);
         ackPendingOutcome(meta?.requestId || '');
         return;
       }
@@ -1001,7 +1280,7 @@ async function connectToBossTab() {
     const port = chrome.tabs.connect(tab.id, { name: PORT_NAME });
     state.port = port;
 
-    port.onMessage.addListener((msg) => {
+    port.onMessage.addListener(async (msg) => {
       if (state.port !== port || !msg) return;
       if (msg.type === 'session:ready') {
         const prevForm = state.activeForm;
@@ -1063,8 +1342,16 @@ async function connectToBossTab() {
         renderHistoryPanel();
         renderResumeCards();
       } else if (msg.type === 'route:left') {
-        flushActiveHistorySave({ onlyIfPending: true });
-        clearAll(false);
+        const mayClear = !state.hasPendingEditSave || await saveEditsBeforeChangingView();
+        if (state.port !== port) return;
+        if (mayClear) {
+          clearAll(false);
+        } else {
+          disconnectTabPort();
+          state.sessionId = null;
+          state.activeForm = null;
+          state.focusActiveOnly = false;
+        }
         state.connectionStatus = 'route_left';
         state.connectionNote = '已离开 BOSS 在线简历页，已断开当前页面连接（本机解析记录仍保留）。';
         renderAll();
@@ -1121,7 +1408,7 @@ function ensureNativePort() {
   state.nativePort = port;
   state.bridgeAutoDetectSent = false;
 
-  port.onMessage.addListener((msg) => {
+  port.onMessage.addListener(async (msg) => {
     if (state.nativePort !== port || !msg) return;
 
     if (msg.type === 'bridge:state') {
@@ -1189,19 +1476,21 @@ function ensureNativePort() {
               state.pendingOutcomeRecordId = null;
               state.pendingOutcomeMeta = null;
               state.autoLoadedHistory = false;
-              if (state.activeHistoryId !== recordId || !state.resumeData) {
-                loadHistoryRecord(recordId, { silent: true, animate: true, auto: false });
+              if ((state.activeHistoryId === recordId && state.resumeData)
+                || await loadHistoryRecord(recordId, { silent: true, animate: true, auto: false })) {
+                showStatus(`后台解析已完成：「${fileName}」已自动载入。`, 'ok');
               }
-              showStatus(`后台解析已完成：「${fileName}」已自动载入。`, 'ok');
+              showHistoryQuotaWarning(outcome.quotaWarning);
               ackPendingOutcome(outcome.requestId);
             } else {
               state.pendingOutcomeRecordId = recordId;
-              state.pendingOutcomeMeta = { requestId: outcome.requestId || '', fileName };
+              state.pendingOutcomeMeta = { requestId: outcome.requestId || '', fileName, quotaWarning: outcome.quotaWarning };
               if (!state.historyLoading) {
                 loadHistoryFromStorage();
               }
             }
           } else if (outcome.data) {
+            if (state.hasPendingEditSave && !await saveEditsBeforeChangingView()) return;
             const checked = validateResumePayload(outcome.data);
             if (checked.ok) {
               cancelActiveHistorySave();
@@ -1211,6 +1500,7 @@ function ensureNativePort() {
               state.pendingOutcomeRecordId = null;
               state.pendingOutcomeMeta = null;
               state.activeHistoryId = null;
+              state.activeHistoryData = null;
               state.hasPendingEditSave = false;
               state.restoredSyncedCards = new Set();
               state.pdfFileName = fileName;
@@ -1226,14 +1516,14 @@ function ensureNativePort() {
               state.expandedFields.clear();
               state.fillFeedbackByCard.clear();
               state.shouldAnimateEntrance = true;
-              showStatus(`后台解析已完成并已载入当前页面，但写入本机历史失败，请注意及时填入。`, 'warn');
+              showHistorySaveError(outcome.historyError, '后台解析已完成并已载入当前页面，但写入本机历史失败，请注意及时填入。');
               renderAll();
             } else {
               showStatus(`后台解析结果未能通过校验（${fileName}），请重新解析。`, 'danger');
             }
             ackPendingOutcome(outcome.requestId);
           } else {
-            showStatus(`后台解析结果未能写入本机历史（${fileName}），请重新解析。`, 'warn');
+            showHistorySaveError(outcome.historyError, `后台解析结果未能写入本机历史（${fileName}），请重新解析。`);
             ackPendingOutcome(outcome.requestId);
           }
         } else {
@@ -1306,6 +1596,7 @@ function ensureNativePort() {
           if (!state.nativeChecked && state.nativePort) detectLocalAgents(false);
           return;
         }
+        if (state.hasPendingEditSave && !await saveEditsBeforeChangingView()) return;
         const hostWarnings = Array.isArray(msg.warnings) ? msg.warnings.filter((w) => typeof w === 'string' && w.trim()) : [];
         const mergedWarnings = [...new Set([...hostWarnings, ...checked.warnings])];
         const fileName = msg.fileName || state.pdfFileName || '简历数据';
@@ -1330,6 +1621,7 @@ function ensureNativePort() {
         state.fillFeedbackByCard.clear();
         state.shouldAnimateEntrance = true;
 
+        const quotaExceeded = isHistoryQuotaError(msg.historyError);
         if (msg.historyRecordId) {
           const existingRec = state.history.find((item) => item.id === msg.historyRecordId);
           const record = {
@@ -1344,10 +1636,17 @@ function ensureNativePort() {
           state.history = [
             record,
             ...state.history.filter((item) => item.id !== record.id),
-          ].slice(0, MAX_HISTORY_RECORDS);
+          ];
           state.activeHistoryId = msg.historyRecordId;
+          state.activeHistoryData = record.data;
           state.hasPendingEditSave = false;
           state.restoredSyncedCards = new Set();
+          showHistoryQuotaWarning(msg.quotaWarning);
+        } else if (quotaExceeded) {
+          state.activeHistoryId = null;
+          state.activeHistoryData = null;
+          state.hasPendingEditSave = false;
+          state.restoredSyncedCards.clear();
         } else {
           recordParseResult({
             fileName,
@@ -1357,13 +1656,17 @@ function ensureNativePort() {
           });
         }
 
-        const { total } = getSyncCounts(checked.data);
-        showStatus(
-          state.resumeWarnings.length > 0
-            ? `解析完成：共识别 ${total} 块内容，有 ${state.resumeWarnings.length} 条长度或格式提醒，请先核对再填入。`
-            : `解析完成：共识别 ${total} 块内容，左侧点开任意表单即可一键填入。`,
-          state.resumeWarnings.length > 0 ? 'warn' : 'ok'
-        );
+        if (quotaExceeded) {
+          showStatus(HISTORY_QUOTA_STATUS, 'danger');
+        } else {
+          const { total } = getSyncCounts(checked.data);
+          showStatus(
+            state.resumeWarnings.length > 0
+              ? `解析完成：共识别 ${total} 块内容，有 ${state.resumeWarnings.length} 条长度或格式提醒，请先核对再填入。`
+              : `解析完成：共识别 ${total} 块内容，左侧点开任意表单即可一键填入。`,
+            state.resumeWarnings.length > 0 ? 'warn' : 'ok'
+          );
+        }
         renderAll();
         if (state.activeForm) {
           const mapped = normalizeFormSection(state.activeForm.section);
@@ -1478,10 +1781,10 @@ function stopAllParsing({ cancelRemote = true } = {}) {
 
 async function handlePdfSelected(file) {
   if (!file) return;
+  if (state.hasPendingEditSave && !await saveEditsBeforeChangingView()) return;
   stopAllParsing();
   hideStatus();
   // Invalidate any previously parsed resume so replacing the PDF never leaves stale cards under the new filename.
-  flushActiveHistorySave();
   resetActiveResumeState();
   state.historyOpen = false;
   renderAll();
@@ -1596,7 +1899,7 @@ function startAgentParse() {
   }
 }
 
-function handleLoadManualJson() {
+async function handleLoadManualJson() {
   const raw = DOM.manualJsonInput.value.trim();
   if (!raw) {
     showStatus('请先粘贴大模型输出的 JSON。', 'warn');
@@ -1608,6 +1911,7 @@ function handleLoadManualJson() {
     showStatus(`JSON Schema 校验未通过：${reason}`, 'danger');
     return;
   }
+  if (state.hasPendingEditSave && !await saveEditsBeforeChangingView()) return;
   const importedFileName = state.pdfText && state.pdfFileName ? state.pdfFileName : 'JSON 导入简历';
   state.autoLoadedHistory = false;
   state.pendingOutcomeRecordId = null;
@@ -1966,7 +2270,14 @@ function renderHistoryPanel() {
 
   if (!showPanel) return;
 
-  const items = state.history.map((rec) => {
+  const visibleCount = Math.min(state.historyVisibleCount, count);
+  DOM.historyMoreBtn.hidden = visibleCount === count;
+  if (!DOM.historyMoreBtn.hidden) {
+    DOM.historyMoreBtn.textContent = `展开更多历史（已显示 ${visibleCount} / 共 ${count} 条）`;
+  }
+
+  const items = Array.from({ length: visibleCount }, (_, index) => {
+    const rec = state.history[index];
     const isActive = rec.id === state.activeHistoryId;
     const shortSource = formatShortSourceLabel(rec.parsedByLabel);
     const summaryText = formatHistorySummary(rec.data);
@@ -2255,13 +2566,11 @@ function renderExperienceCard({ cardKey, section, title, subtitle, fields, onFil
             className: `btn btn-edit-toggle${isEditing ? ' is-editing' : ''}`,
             text: isEditing ? '完成' : '微调',
             on: {
-              click: () => {
+              click: async () => {
                 if (isEditing) {
+                  if (state.hasPendingEditSave && !await saveEditsBeforeChangingView()) return;
+                  if (state.editingCardKey !== cardKey) return;
                   state.editingCardKey = null;
-                  const saveResult = flushActiveHistorySave();
-                  if (saveResult.invalidReason) {
-                    showStatus(`部分修改格式不符合校验规则，暂未写入本机历史：${saveResult.invalidReason}`, 'warn');
-                  }
                   renderImportArea();
                   renderHistoryPanel();
                   renderResumeCards();
@@ -2700,10 +3009,16 @@ function renderResumeCards() {
 // ---- Events & Bootstrap ----
 
 function bindEvents() {
+  DOM.vaultGateBtn.addEventListener('click', () => {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      Promise.resolve(chrome.runtime.sendMessage({ type: 'openDashboard', hash: 'vault' })).catch(() => {});
+    }
+  });
   DOM.statusDismissBtn.addEventListener('click', hideStatus);
+  DOM.statusBanner.after(historyQuotaNotice);
   DOM.reconnectBtn.addEventListener('click', connectToBossTab);
-  DOM.clearBtn.addEventListener('click', () => {
-    flushActiveHistorySave();
+  DOM.clearBtn.addEventListener('click', async () => {
+    if (state.hasPendingEditSave && !await saveEditsBeforeChangingView()) return;
     clearAll(true);
     showStatus(
       state.history.length > 0
@@ -2750,6 +3065,13 @@ function bindEvents() {
   });
 
   DOM.clearHistoryBtn.addEventListener('click', handleClearHistoryClick);
+  DOM.historyList.after(DOM.historyMoreBtn);
+  DOM.historyMoreBtn.addEventListener('click', () => {
+    const firstNewIndex = state.historyVisibleCount;
+    state.historyVisibleCount += HISTORY_PAGE_SIZE;
+    renderHistoryPanel();
+    DOM.historyList.children[firstNewIndex].focus();
+  });
 
   DOM.toggleImportBtn.addEventListener('click', () => {
     state.importExpanded = !state.importExpanded;
@@ -2862,7 +3184,11 @@ function bindEvents() {
 
   window.addEventListener('pagehide', () => {
     stopAllParsing({ cancelRemote: false });
-    flushActiveHistorySave({ onlyIfPending: true });
+    if (vaultReadyState) {
+      flushActiveHistorySave();
+    } else {
+      cancelActiveHistorySave();
+    }
     clearPendingDiscardSwitch();
     disarmClearHistory();
     clearBusyTimer();
@@ -2873,7 +3199,4 @@ function bindEvents() {
 
 bindEvents();
 bindStorageSyncListener();
-renderAll();
-connectBridge();
-loadHistoryFromStorage();
-connectToBossTab();
+initVaultGate();

@@ -5,7 +5,7 @@
   <title>新岗 · BOSS 找岗助手</title>
   <link rel="stylesheet" href="popup.css">
 </head>
-<body>
+<body data-vault-gate="loading">
   <header class="header">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
@@ -45,6 +45,46 @@
       </button>
     </div>
   </header>
+
+  <div id="vault-status-bar" class="vault-status-bar" role="status">
+    <span id="vault-status-dot" class="vault-status-dot" aria-hidden="true"></span>
+    <span id="vault-status-text" class="vault-status-text">检测本地目录状态…</span>
+    <button id="vault-status-action" type="button" class="vault-status-action">绑定目录</button>
+  </div>
+
+  <section id="vault-gate" class="vault-gate" hidden aria-live="polite">
+    <div class="vault-gate-icon" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+        <path
+          d="M3.25 7.75C3.25 6.37 4.37 5.25 5.75 5.25H9.65C10.32 5.25 10.95 5.54 11.39 6.05L12.46 7.28C12.76 7.62 13.19 7.82 13.64 7.82H20.25C21.63 7.82 22.75 8.94 22.75 10.32V18.25C22.75 19.63 21.63 20.75 20.25 20.75H5.75C4.37 20.75 3.25 19.63 3.25 18.25V7.75Z"
+          fill="currentColor"
+          fill-opacity="0.12"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+        />
+        <rect
+          x="10.25"
+          y="13.25"
+          width="5.5"
+          height="4.35"
+          rx="1.25"
+          stroke="currentColor"
+          stroke-width="1.5"
+        />
+        <path
+          d="M11.55 13.25V12.15C11.55 11.35 12.2 10.7 13 10.7C13.8 10.7 14.45 11.35 14.45 12.15V13.25"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+        />
+      </svg>
+    </div>
+    <span id="vault-gate-badge" class="vault-gate-badge">第 1 步 · 安装桥接</span>
+    <h2 id="vault-gate-title" class="vault-gate-title">请先连接本机存储桥接</h2>
+    <p id="vault-gate-desc" class="vault-gate-desc">为确保关闭页面后目录永不断开，请前往看板按指引完成一次本机桥接安装并绑定数据目录。</p>
+    <button id="vault-gate-btn" type="button" class="btn btn-primary vault-gate-btn">前往配置桥接</button>
+  </section>
 
   <nav class="popup-tabs" role="tablist" aria-label="功能分区">
     <button
