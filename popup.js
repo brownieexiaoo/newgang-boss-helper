@@ -256,6 +256,14 @@
     return null;
   }
 
+  function safeDecodeSalaryText(text) {
+    if (typeof text !== 'string') return '';
+    if (globalThis.JobCore && typeof JobCore.decodeSalaryText === 'function') {
+      return JobCore.decodeSalaryText(text);
+    }
+    return text.trim();
+  }
+
   function parseManualHiddenRecord(id, val) {
     const cleanId = typeof id === 'string' ? id.trim() : '';
     if (!cleanId || val === undefined || val === null) return null;
@@ -280,9 +288,7 @@
       const title =
         typeof val.title === 'string' && val.title.trim() ? val.title.trim() : fallbackTitle;
       const company = typeof val.company === 'string' ? val.company.trim() : '';
-      const salary = typeof val.salary === 'string'
-        ? (typeof Core?.decodeSalaryText === 'function' ? Core.decodeSalaryText(val.salary) : val.salary.trim())
-        : '';
+      const salary = safeDecodeSalaryText(val.salary);
       const area = typeof val.area === 'string' ? val.area.trim() : '';
       const url = safeJobDetailUrl(val.url, cleanId) || fallbackUrl;
       const legacy =
@@ -331,7 +337,7 @@
           ? `已隐藏岗位 (${id.slice(0, 8)})`
           : '未命名岗位';
     const company = typeof raw.company === 'string' ? raw.company.trim() : '';
-    const salary = typeof raw.salary === 'string' ? raw.salary.trim() : '';
+    const salary = safeDecodeSalaryText(raw.salary);
     const area = typeof raw.area === 'string' ? raw.area.trim() : '';
     const url = safeJobDetailUrl(raw.url, id) || '';
     const reasonLabel =

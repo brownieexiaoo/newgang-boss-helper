@@ -5,6 +5,7 @@ const assert = require('assert');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
 const jsFiles = [
@@ -231,8 +232,145 @@ assert.strictEqual(parsed.stats.jobs, 1);
 assert.strictEqual(parsed.stats.hidden, 1);
 assert.strictEqual(C.parseBackupPayload('{bad json').ok, false);
 
-for (const file of ['resume-check.mjs', 'vault-check.mjs', 'copilot-check.mjs']) {
-  execFileSync(process.execPath, [path.join(root, 'tests', file)], { stdio: 'inherit' });
+// 7. Popup init regression check with PUA-encoded hidden record
+{
+  const makeEl = (tag = 'div') => {
+    const attrs = new Map();
+    const classes = new Set();
+    const listeners = new Map();
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      value: '',
+      checked: false,
+      disabled: false,
+      hidden: false,
+      open: false,
+      dataset: {},
+      style: {},
+      children,
+      _text: '',
+      get textContent() {
+        return this._text || children.map(c => c.textContent).join('');
+      },
+      set textContent(v) {
+        this._text = String(v ?? '');
+        children.length = 0;
+      },
+      className: '',
+      classList: {
+        add: (...c) => c.forEach(x => classes.add(x)),
+        remove: (...c) => c.forEach(x => classes.delete(x)),
+        toggle: (x, force) => (force === undefined ? (classes.has(x) ? classes.delete(x) : classes.add(x)) : (force ? classes.add(x) : classes.delete(x))),
+        contains: x => classes.has(x),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: k => attrs.get(k) ?? null,
+      removeAttribute: k => attrs.delete(k),
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      dispatchEvent: (ev) => {
+        for (const fn of listeners.get(ev.type) || []) fn(ev);
+      },
+      click() {
+        this.dispatchEvent({ type: 'click', preventDefault() {}, stopPropagation() {}, target: this, currentTarget: this });
+      },
+      appendChild(child) {
+        children.push(child);
+        return child;
+      },
+      append(...nodes) {
+        for (const node of nodes) children.push(typeof node === 'string' ? { textContent: node } : node);
+      },
+      replaceChildren(...nodes) {
+        children.length = 0;
+        this.append(...nodes);
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      closest: () => null,
+      focus() {},
+      blur() {},
+    };
+    return el;
+  };
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeEl());
+    return elements.get(id);
+  };
+  const sandbox = {
+    URL,
+    console,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    window: { close() {}, addEventListener() {} },
+    document: {
+      body: makeEl('body'),
+      getElementById: getEl,
+      createElement: tag => makeEl(tag),
+      createElementNS: (_ns, tag) => makeEl(tag),
+      createDocumentFragment: () => makeEl('fragment'),
+      createTextNode: text => ({ textContent: String(text) }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    chrome: {
+      storage: {
+        local: {
+          async get() {
+            return {
+              'seen:s1': Date.now(),
+              'job:j1': { id: 'j1', title: 'AI PM', stage: 'saved' },
+              'hidden:h1': {
+                ts: 1700000000000,
+                title: '编码薪资岗位',
+                company: '示例公司',
+                salary: '\ue032\ue036-\ue033\ue036K·\ue032\ue035薪',
+                area: '杭州',
+              },
+            };
+          },
+          async set() {},
+          async remove() {},
+        },
+        onChanged: { addListener() {} },
+      },
+      tabs: {
+        async query() { return [{ id: 1, url: 'https://example.com' }]; },
+        async sendMessage() { return null; },
+        async create() {},
+      },
+      runtime: {
+        getURL: p => `chrome-extension://test/${p}`,
+        async sendMessage() { return { ok: true, meta: null }; },
+      },
+      sidePanel: { open: async () => {} },
+    },
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(root, 'core.js'), 'utf8'), sandbox, { filename: 'core.js' });
+  vm.runInContext(fs.readFileSync(path.join(root, 'popup.js'), 'utf8'), sandbox, { filename: 'popup.js' });
+  // Flush microtasks for async init(), then run sub-suites and report success
+  (async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    const toast = getEl('toast');
+    assert.strictEqual(toast.textContent, '', `Popup init should not toast error, got: ${toast.textContent}`);
+    assert.strictEqual(getEl('manual-hidden-count').textContent, '1');
+    getEl('manual-hidden-link').click();
+    const hiddenListText = getEl('hidden-jobs-list').textContent;
+    assert(hiddenListText.includes('15-25K·14薪'), `Expected decoded hidden job salary in popup list, got: ${hiddenListText}`);
+    for (const file of ['resume-check.mjs', 'vault-check.mjs', 'copilot-check.mjs']) {
+      execFileSync(process.execPath, [path.join(root, 'tests', file)], { stdio: 'inherit' });
+    }
+    console.log(`All checks passed (v${manifest.version}, ${scriptFiles.length} scripts verified).`);
+  })().catch(err => {
+    console.error(err);
+    process.exit(1);
+  });
 }
-
-console.log(`All checks passed (v${manifest.version}, ${scriptFiles.length} scripts verified).`);
