@@ -179,6 +179,8 @@ assert.strictEqual(C.parseSalaryRange('300-400元/天'), null);
 assert.strictEqual(C.decodeSalaryText('\ue032\ue036-\ue033\ue036K·\ue032\ue035薪'), '15-25K·14薪');
 assert.deepStrictEqual(C.parseSalaryRange('\ue032\ue036-\ue033\ue036K·\ue032\ue035薪'), { min: 15, max: 25 });
 assert.strictEqual(C.normalizeJobRecord({ id: 'j-pua', salary: '\ue032\ue037-\ue034\ue031K' }).salary, '16-30K');
+assert.strictEqual(C.decodeSalaryText('\ue031\ue038-\ue033\ue030K'), '\ue031\ue038-\ue033\ue030K');
+assert.strictEqual(C.normalizeJobRecord({ id: 'j-mixed', salary: '\ue031\ue038-\ue033\ue030K' }).salary, '\ue031\ue038-\ue033\ue030K');
 assert.strictEqual(C.parseSalaryRange('\ue031\ue038-\ue033\ue030K'), null);
 assert.strictEqual(C.parseSalaryRange('\ue100\ue101-\ue102\ue103K'), null);
 assert.strictEqual(C.parseActivityRank('刚刚活跃'), 0);

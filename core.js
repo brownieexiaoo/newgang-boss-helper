@@ -410,8 +410,10 @@
 
   function decodeSalaryText(text) {
     if (typeof text !== 'string') return '';
+    const trimmed = text.trim();
+    if (!trimmed) return '';
     let out = '';
-    for (const ch of text) {
+    for (const ch of trimmed) {
       const code = ch.codePointAt(0);
       if (code >= 0xE031 && code <= 0xE03A) {
         out += String(code - 0xE031);
@@ -419,7 +421,7 @@
         out += ch;
       }
     }
-    return out.trim();
+    return /\p{Co}/u.test(out) ? trimmed : out;
   }
 
   function parseSalaryRange(text) {

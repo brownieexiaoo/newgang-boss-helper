@@ -1172,22 +1172,28 @@
     return (primary?.innerText || primary?.textContent || '').trim();
   }
 
+  function readReadableSalary(raw) {
+    const decoded = typeof decodeSalaryText === 'function' ? decodeSalaryText(raw) : String(raw || '').trim();
+    return decoded && !/\p{Co}/u.test(decoded) ? decoded : '';
+  }
+
   function snapshot({ id, box, primary, standalone }, jdText = readJdText(primary)) {
     const root = standalone ? document : box;
     const result = { url: `https://www.zhipin.com/job_detail/${id}.html`, jdText };
     for (const [key, selectors] of Object.entries(detailFields)) result[key] = firstText(root, selectors);
+    result.salary = readReadableSalary(result.salary);
     if (!standalone && Object.keys(cardFields).some(key => !result[key])) {
       for (const card of document.querySelectorAll(cardSelector)) {
         if (box.contains(card) || linkedId(card, true) !== id) continue;
-        for (const [key, selector] of Object.entries(cardFields)) result[key] ||= firstText(card, [selector]);
+        for (const [key, selector] of Object.entries(cardFields)) {
+          if (result[key]) continue;
+          const raw = firstText(card, [selector]);
+          result[key] = key === 'salary' ? readReadableSalary(raw) : raw;
+        }
         if (Object.keys(cardFields).every(key => result[key])) break;
       }
     }
     result.company ||= firstText(root, ['.boss-info-attr']).split(/\s*[·•｜|]\s*/, 1)[0].trim();
-    if (result.salary) {
-      const decodedSalary = typeof decodeSalaryText === 'function' ? decodeSalaryText(result.salary) : result.salary;
-      result.salary = /\p{Co}/u.test(decodedSalary) ? '' : decodedSalary;
-    }
     return result;
   }
 

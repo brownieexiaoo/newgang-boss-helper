@@ -484,11 +484,14 @@ async function healEncodedJobSalaries(storage) {
     return;
   }
   const jobIds = [];
+  const hiddenKeys = [];
   for (const [key, raw] of Object.entries(all || {})) {
-    if (!key.startsWith('job:') || !raw || typeof raw !== 'object') continue;
-    if (typeof raw.salary === 'string' && /[\uE031-\uE03A]/.test(raw.salary)) {
-      jobIds.push(key.slice(4));
-    }
+    if (!raw || typeof raw !== 'object' || typeof raw.salary !== 'string') continue;
+    if (!/[\uE031-\uE03A]/.test(raw.salary)) continue;
+    const candidate = core.decodeSalaryText(raw.salary);
+    if (candidate === raw.salary || /\p{Co}/u.test(candidate)) continue;
+    if (key.startsWith('job:')) jobIds.push(key.slice(4));
+    else if (key.startsWith('hidden:')) hiddenKeys.push(key);
   }
   for (const jobId of jobIds) {
     await queueJobMutation(jobId, async () => {
@@ -497,10 +500,23 @@ async function healEncodedJobSalaries(storage) {
       const current = values?.[storageKey];
       if (!current || typeof current !== 'object' || typeof current.salary !== 'string') return;
       const decoded = core.decodeSalaryText(current.salary);
-      if (decoded !== current.salary) {
+      if (decoded !== current.salary && !/\p{Co}/u.test(decoded)) {
         await storage.set({ [storageKey]: { ...current, salary: decoded } });
       }
     }).catch(() => {});
+  }
+  for (const hiddenKey of hiddenKeys) {
+    try {
+      const values = await storage.get(hiddenKey);
+      const current = values?.[hiddenKey];
+      if (!current || typeof current !== 'object' || typeof current.salary !== 'string') continue;
+      const decoded = core.decodeSalaryText(current.salary);
+      if (decoded !== current.salary && !/\p{Co}/u.test(decoded)) {
+        await storage.set({ [hiddenKey]: { ...current, salary: decoded } });
+      }
+    } catch {
+      // Ignore transient storage errors during startup cleanup.
+    }
   }
 }
 
