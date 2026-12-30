@@ -156,7 +156,7 @@
     sheet.replaceSync(`
       ${ENTRY_SELECTOR} {
         display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; vertical-align: middle;
-        margin-inline-start: 12px; color: #1B1917; font: 13px/1.4 system-ui, -apple-system, "PingFang SC", sans-serif;
+        margin-inline-start: 12px; color: #111110; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       }
       ${ENTRY_SELECTOR}.is-fixed {
         position: fixed; z-index: 1000; inset: auto 24px 28px auto; max-width: min(320px, calc(100vw - 40px));
@@ -165,20 +165,20 @@
       ${ENTRY_SELECTOR} button {
         display: inline-flex; align-items: center; gap: 6px;
         min-height: 30px; padding: 4px 12px; margin: 0;
-        border: 1px solid #C63F1B; border-radius: 999px;
-        background: #C63F1B; color: #FFFFFF; font: inherit; font-weight: 600;
-        box-shadow: 0 2px 8px rgba(198, 63, 27, 0.24); cursor: pointer;
+        border: 1px solid #111110; border-radius: 6px;
+        background: #111110; color: #FFFFFF; font: inherit; font-weight: 600;
+        box-shadow: none; cursor: pointer;
         transition: background-color 0.14s ease, border-color 0.14s ease;
       }
       ${ENTRY_SELECTOR} button::before {
-        content: ''; width: 7px; height: 7px; border-radius: 50%; background: #FAF7F2; flex: none;
+        content: ''; width: 6px; height: 6px; border-radius: 50%; background: #FFFFFF; flex: none;
       }
-      ${ENTRY_SELECTOR} button:hover { background: #B23414; border-color: #B23414; color: #FFFFFF; }
-      ${ENTRY_SELECTOR} button:active { background: #9C2C10; border-color: #9C2C10; }
-      ${ENTRY_SELECTOR} button:focus-visible { outline: 2px solid #C63F1B; outline-offset: 2px; }
+      ${ENTRY_SELECTOR} button:hover { background: #2A2A28; border-color: #2A2A28; color: #FFFFFF; }
+      ${ENTRY_SELECTOR} button:active { background: #111110; border-color: #111110; }
+      ${ENTRY_SELECTOR} button:focus-visible { outline: 2px solid #111110; outline-offset: 2px; }
       ${ENTRY_SELECTOR} [role="status"] {
-        max-width: 32ch; padding: 3px 8px; border: 1px solid #E6DFD3; border-radius: 8px;
-        background: #FAF7F2; color: #1B1917; overflow-wrap: anywhere;
+        max-width: 32ch; padding: 4px 8px; border: 1px solid #EBEBE8; border-radius: 6px;
+        background: #F7F7F5; color: #111110; overflow-wrap: anywhere;
       }
       ${ENTRY_SELECTOR} [role="status"]:empty { position: absolute; width: 0; height: 0; padding: 0; border: 0; }
     `);

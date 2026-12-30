@@ -5,7 +5,7 @@
 
   const {
     jobId, searchUrl, summary, excluded, presetKey, presetSummary, pageKind, parseTerms,
-    resolveTabFilter, countActiveFilterDimensions, parseSalaryRange, cardFilterReason,
+    resolveTabFilter, countActiveFilterDimensions, parseSalaryRange, decodeSalaryText, cardFilterReason,
     parseActivityRank, isLowActivity, normalizeCompanyName, isCompanyBlocked, normalizeHighlightRules,
   } = globalThis.JobCore;
   const local = chrome.storage.local;
@@ -218,8 +218,8 @@
       ${controls} {
         display: flex; align-items: center; justify-content: flex-end; gap: 6px;
         width: 100%; box-sizing: border-box; padding: 4px 12px 6px;
-        color: #57524A; font: 12px/1.35 system-ui, sans-serif;
-        opacity: 0.48; transition: opacity 0.14s ease;
+        color: #5C5C58; font: 12px/1.35 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+        opacity: 0.52; transition: opacity 0.14s ease;
       }
       :is(${cardSelector}):is(:hover, :focus-within) > ${controls},
       ${controls}:is(:hover, :focus, :focus-within, :has(> .boss-job-helper-tag:not(:empty))) { opacity: 1; }
@@ -231,145 +231,200 @@
         ${controls} { transition: none; }
       }
       ${uiSelector} button {
-        border: 0; border-radius: 4px; background: transparent; color: inherit;
+        border: 0; border-radius: 6px; background: transparent; color: inherit;
         font: inherit; padding: 4px 7px; cursor: pointer; white-space: nowrap;
       }
       ${uiSelector} button:hover { text-decoration: underline; }
-      ${uiSelector} button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+      ${uiSelector} button:focus-visible { outline: 2px solid #111110; outline-offset: 2px; }
       ${uiSelector}.boss-job-helper-controls .boss-job-helper-hide-btn,
       ${uiSelector}.boss-job-helper-controls .boss-job-helper-restore-btn {
-        padding: 2px 9px; min-height: 24px; border: 1px solid #DFD6C7; border-radius: 6px;
-        background: #FAF7F2; color: #57524A; font-weight: 500;
-        transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        padding: 2px 8px; min-height: 26px; border: 1px solid #E7E7E5; border-radius: 6px;
+        background: #FFFFFF; color: #5C5C58; font-weight: 500;
+        transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
       }
       ${uiSelector}.boss-job-helper-controls .boss-job-helper-hide-btn:hover {
-        background: #FCECE6; border-color: #E8B5A5; color: #C63F1B; text-decoration: none;
+        background: #EFEFED; border-color: #D4D4CE; color: #111110; text-decoration: none;
       }
       ${uiSelector}.boss-job-helper-controls .boss-job-helper-block-company-btn {
-        padding: 2px 7px; min-height: 24px; color: #6D665C;
+        padding: 2px 8px; min-height: 26px; border-radius: 6px; color: #969690;
+        transition: background-color 0.12s ease, color 0.12s ease;
       }
       ${uiSelector}.boss-job-helper-controls .boss-job-helper-block-company-btn:hover {
-        background: #FCECE6; color: #A93215; text-decoration: none;
+        background: #FEF2F2; color: #B91C1C; text-decoration: none;
       }
-      ${uiSelector}.boss-job-helper-controls .boss-job-helper-restore-btn { background: #FFFFFF; }
+      ${uiSelector}.boss-job-helper-controls .boss-job-helper-restore-btn {
+        background: #FFFFFF; color: #111110;
+      }
       ${uiSelector}.boss-job-helper-controls .boss-job-helper-restore-btn:hover {
-        background: #F4EDE4; text-decoration: none;
+        background: #EFEFED; border-color: #D4D4CE; text-decoration: none;
       }
       ${uiSelector}.boss-job-helper-controls .boss-job-helper-tag {
-        padding: 2px 6px; border-radius: 999px; background: #F4EDE4; color: #6D665C; font-size: 11px;
+        padding: 2px 8px; border: 1px solid #EBEBE8; border-radius: 6px;
+        background: #F7F7F5; color: #5C5C58; font-size: 11.5px; font-weight: 500;
       }
       ${uiSelector}.boss-job-helper-controls > [hidden],
       ${uiSelector}.boss-job-helper-controls .boss-job-helper-tag:empty { display: none !important; }
       ${uiSelector}.boss-job-helper-quickbar {
         position: fixed; right: 20px; bottom: 20px; z-index: 2147483646;
-        display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
         box-sizing: border-box; max-width: calc(100% - 40px);
-        padding: 5px 6px 5px 10px; border: 1px solid #E6DFD3; border-radius: 10px;
-        background: #FFFFFF; color: #57524A; box-shadow: 0 4px 16px rgba(27,25,23,0.12);
-        font: 13px/1.4 system-ui, sans-serif;
+        padding: 5px 6px 5px 10px; border: 1px solid #E7E7E5; border-radius: 10px;
+        background: #FFFFFF; color: #5C5C58;
+        box-shadow: 0 12px 32px rgba(17, 17, 16, 0.08), 0 1px 3px rgba(17, 17, 16, 0.04);
+        font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
       }
       ${uiSelector}.boss-job-helper-collapsed { padding: 3px; border-radius: 999px; }
       ${uiSelector}.boss-job-helper-collapsed > :not(.boss-job-helper-toggle),
       ${uiSelector}.boss-job-helper-quickbar > [hidden] { display: none !important; }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-brand,
-      ${uiSelector}.boss-job-helper-collapsed .boss-job-helper-toggle { color: #1B1917; font-weight: 700; }
+      ${uiSelector}.boss-job-helper-collapsed .boss-job-helper-toggle { color: #111110; font-weight: 700; }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-brand::before,
       ${uiSelector}.boss-job-helper-collapsed .boss-job-helper-toggle::before {
         content: ''; display: inline-block; vertical-align: 0.08em;
-        width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #C63F1B;
+        width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #111110;
       }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-tab {
-        max-width: 130px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+        max-width: 130px; color: #5C5C58; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
       }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-filter {
-        padding: 2px 6px; border-radius: 999px; background: #F4EDE4; font-size: 12px;
+        padding: 2px 7px; border-radius: 5px; background: #F7F7F5; color: #5C5C58;
+        font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums;
       }
-      ${uiSelector}.boss-job-helper-quickbar button { min-height: 30px; border-radius: 6px; }
-      ${uiSelector}.boss-job-helper-quickbar button:hover { background: #F4EDE4; text-decoration: none; }
-      ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-save { background: #C63F1B; color: #FFFFFF; }
-      ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-save:hover { background: #A93215; }
+      ${uiSelector}.boss-job-helper-quickbar button {
+        min-height: 28px; border-radius: 6px;
+        transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      }
+      ${uiSelector}.boss-job-helper-quickbar button:hover {
+        background: #EFEFED; color: #111110; text-decoration: none;
+      }
+      ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-save {
+        padding: 4px 10px; background: #111110; color: #FFFFFF; font-weight: 500;
+      }
+      ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-save:hover {
+        background: #2A2A28; color: #FFFFFF;
+      }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-hide-current {
-        border: 1px solid #DFD6C7; background: #FAF7F2;
+        display: inline-flex; align-items: center; gap: 5px;
+        border: 1px solid #E7E7E5; background: #FFFFFF; color: #5C5C58; font-weight: 500;
       }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-hide-current:hover {
-        background: #FCECE6; border-color: #E8B5A5; color: #C63F1B;
+        background: #EFEFED; border-color: #D4D4CE; color: #111110;
       }
-      ${uiSelector}.boss-job-helper-quickbar button:focus-visible { outline-color: #1B1917; }
-      ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-toggle { min-width: 30px; font-size: 18px; }
-      ${uiSelector}.boss-job-helper-collapsed .boss-job-helper-toggle { border-radius: 999px; font-size: inherit; }
+      ${uiSelector} .boss-job-helper-kbd {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px; line-height: 1.2; padding: 1px 4px; border-radius: 3px;
+        background: #F7F7F5; color: #969690;
+      }
+      ${uiSelector}.boss-job-helper-quickbar button:focus-visible { outline-color: #111110; }
+      ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-toggle { min-width: 28px; color: #969690; font-size: 16px; }
+      ${uiSelector}.boss-job-helper-collapsed .boss-job-helper-toggle {
+        padding: 4px 10px; border-radius: 999px; font-size: inherit;
+      }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-status-btn {
-        background: #FAF0E9; color: #943718; font-weight: 600;
+        background: #F7F7F5; color: #111110; font-weight: 600; font-variant-numeric: tabular-nums;
       }
+      ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-status-btn:hover { background: #EFEFED; }
       ${uiSelector}.boss-job-helper-drawer {
         --boss-job-helper-drawer-bottom: 68px;
         position: fixed; right: 20px; bottom: var(--boss-job-helper-drawer-bottom); z-index: 2147483646;
         display: flex; flex-direction: column; box-sizing: border-box;
-        width: 340px; max-width: calc(100vw - 40px); max-height: 380px;
+        width: 344px; max-width: calc(100vw - 40px); max-height: 380px;
         max-height: min(380px, calc(100dvh - var(--boss-job-helper-drawer-bottom) - 12px));
-        border: 1px solid #E6DFD3; border-radius: 12px;
-        background: #FFFFFF; color: #57524A; box-shadow: 0 8px 28px rgba(27,25,23,0.16);
-        font: 13px/1.4 system-ui, sans-serif;
+        border: 1px solid #E7E7E5; border-radius: 10px;
+        background: #FFFFFF; color: #5C5C58;
+        box-shadow: 0 12px 32px rgba(17, 17, 16, 0.08), 0 1px 3px rgba(17, 17, 16, 0.04);
+        font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
       }
       .boss-job-helper-drawer-header {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        padding: 8px 10px 4px 12px;
+        padding: 10px 10px 6px 14px;
       }
-      .boss-job-helper-drawer-title { margin: 0; color: #1B1917; font: inherit; font-size: 14px; font-weight: 700; }
-      .boss-job-helper-drawer .boss-job-helper-drawer-close { min-width: 30px; font-size: 18px; line-height: 1.2; }
+      .boss-job-helper-drawer-title {
+        margin: 0; color: #111110; font: inherit; font-size: 13px; font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .boss-job-helper-drawer .boss-job-helper-drawer-close {
+        min-width: 26px; min-height: 26px; color: #969690; font-size: 16px; line-height: 1;
+      }
+      .boss-job-helper-drawer .boss-job-helper-drawer-close:hover {
+        background: #EFEFED; color: #111110; text-decoration: none;
+      }
       .boss-job-helper-drawer-filters {
-        display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 9px; border-bottom: 1px solid #E6DFD3;
+        display: flex; flex-wrap: wrap; gap: 4px; padding: 0 14px 10px; border-bottom: 1px solid #F0F0EE;
       }
       .boss-job-helper-drawer-filters button {
-        padding: 3px 7px; min-height: 25px; border-radius: 999px; background: #F4EDE4; font-size: 12px;
+        padding: 3px 8px; min-height: 24px; border-radius: 5px;
+        background: #F7F7F5; color: #5C5C58; font-size: 12px; font-weight: 500;
+        transition: background-color 0.12s ease, color 0.12s ease;
+      }
+      .boss-job-helper-drawer-filters button:hover {
+        background: #EFEFED; color: #111110; text-decoration: none;
       }
       .boss-job-helper-drawer-filters button[hidden] { display: none !important; }
-      .boss-job-helper-drawer-filters button[aria-pressed='true'] { background: #943718; color: #FFFFFF; }
+      .boss-job-helper-drawer-filters button[aria-pressed='true'] {
+        background: #111110; color: #FFFFFF;
+      }
+      .boss-job-helper-drawer-filters button[aria-pressed='true']:hover {
+        background: #2A2A28; color: #FFFFFF;
+      }
       .boss-job-helper-drawer-list {
         min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-        margin: 0; padding: 0 12px; list-style: none;
+        margin: 0; padding: 0 14px; list-style: none;
       }
-      .boss-job-helper-drawer-row { padding: 8px 0; }
-      .boss-job-helper-drawer-row + .boss-job-helper-drawer-row { border-top: 1px solid #EFE9E0; }
+      .boss-job-helper-drawer-row { padding: 10px 0; }
+      .boss-job-helper-drawer-row + .boss-job-helper-drawer-row { border-top: 1px solid #F0F0EE; }
       .boss-job-helper-drawer-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-      .boss-job-helper-drawer-line + .boss-job-helper-drawer-line { justify-content: flex-start; flex-wrap: wrap; gap: 4px 6px; margin-top: 3px; }
-      .boss-job-helper-drawer-link { min-width: 0; color: #1B1917; font-weight: 700; overflow-wrap: anywhere; }
+      .boss-job-helper-drawer-line + .boss-job-helper-drawer-line { justify-content: flex-start; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+      .boss-job-helper-drawer-link { min-width: 0; color: #111110; font-weight: 600; overflow-wrap: anywhere; text-decoration: none; }
       .boss-job-helper-drawer-link:hover { text-decoration: underline; }
-      .boss-job-helper-drawer-salary { flex: none; color: #943718; font-weight: 600; }
-      .boss-job-helper-drawer-meta, .boss-job-helper-drawer-empty { color: #6D665C; overflow-wrap: anywhere; }
+      .boss-job-helper-drawer-salary { flex: none; color: #5C5C58; font-weight: 500; font-variant-numeric: tabular-nums; }
+      .boss-job-helper-drawer-meta, .boss-job-helper-drawer-empty { color: #969690; overflow-wrap: anywhere; }
       .boss-job-helper-drawer-reason {
-        padding: 2px 6px; border-radius: 999px; background: #F4EDE4; color: #62564A; font-size: 12px;
+        padding: 2px 7px; border-radius: 5px; background: #F7F7F5; color: #5C5C58; font-size: 11.5px; font-weight: 500;
       }
-      .boss-job-helper-drawer-reason[data-category='manualHidden'],
-      .boss-job-helper-drawer-reason[data-category='companyBlocked'] { background: #FCECE6; color: #943718; }
-      .boss-job-helper-drawer-reason[data-category='filtered'] { background: #FFF2D5; color: #854900; }
-      .boss-job-helper-drawer .boss-job-helper-drawer-action { padding: 3px 4px; color: #943718; font-weight: 600; }
-      .boss-job-helper-drawer-empty { padding: 16px 0; text-align: center; }
+      .boss-job-helper-drawer-reason[data-category='manualHidden'] { background: #F7F7F5; color: #111110; }
+      .boss-job-helper-drawer-reason[data-category='companyBlocked'] { background: #FEF2F2; color: #B91C1C; }
+      .boss-job-helper-drawer-reason[data-category='filtered'] { background: #FFFBEB; color: #B45309; }
+      .boss-job-helper-drawer .boss-job-helper-drawer-action {
+        padding: 2px 7px; min-height: 22px; border-radius: 5px; color: #111110; font-weight: 500;
+      }
+      .boss-job-helper-drawer .boss-job-helper-drawer-action:hover {
+        background: #EFEFED; text-decoration: none;
+      }
+      .boss-job-helper-drawer-empty { padding: 18px 0; text-align: center; }
       ${uiSelector}.boss-job-helper-toast {
         position: fixed; inset: auto auto 78px 50%; transform: translateX(-50%);
-        display: flex; align-items: center; gap: 12px; z-index: 2147483647;
-        padding: 6px 10px 6px 14px; border-radius: 10px; color: #FAF7F2; background: #1B1917;
-        font: 14px/1.5 system-ui, sans-serif; box-shadow: 0 6px 20px rgba(27,25,23,0.24);
+        display: flex; align-items: center; gap: 10px; z-index: 2147483647;
+        padding: 7px 10px 7px 14px; border-radius: 8px; color: #FFFFFF; background: #111110;
+        font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+        box-shadow: 0 12px 32px rgba(17, 17, 16, 0.16);
       }
-      ${uiSelector}.boss-job-helper-toast button { color: #F6A38A; }
+      ${uiSelector}.boss-job-helper-toast button {
+        padding: 2px 8px; border-radius: 5px; background: rgba(255, 255, 255, 0.14);
+        color: #FFFFFF; font-weight: 500;
+      }
+      ${uiSelector}.boss-job-helper-toast button:hover {
+        background: rgba(255, 255, 255, 0.24); text-decoration: none;
+      }
       body:has(.boss-job-helper-drawer) > ${uiSelector}.boss-job-helper-toast { inset: 20px auto auto 50%; }
       ${markSelector} {
         border-radius: 3px; padding: 0 2px;
       }
       ${markSelector}.boss-job-helper-hl-pos, ${uiSelector}.boss-job-helper-jd-banner .boss-job-helper-jd-pos {
-        background: #E6F6EC; color: #1B6E3D; font-weight: 500;
+        background: #F0FDF4; color: #15803D; font-weight: 500;
       }
       ${markSelector}.boss-job-helper-hl-neg, ${uiSelector}.boss-job-helper-jd-banner .boss-job-helper-jd-neg {
-        background: #FDECEB; color: #C5302B; font-weight: 600;
+        background: #FEF2F2; color: #B91C1C; font-weight: 600;
       }
       ${uiSelector}.boss-job-helper-jd-banner {
         display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
         margin: 0 0 8px; font-size: 12px; line-height: 1.4;
       }
       ${uiSelector}.boss-job-helper-jd-banner > span {
-        max-width: 100%; box-sizing: border-box; padding: 3px 8px; border-radius: 999px; overflow-wrap: anywhere;
+        max-width: 100%; box-sizing: border-box; padding: 2px 8px; border-radius: 5px; overflow-wrap: anywhere;
       }
       ${uiSelector}.boss-job-helper-jd-banner .boss-job-helper-jd-activity {
-        background: #FFF2D5; color: #854900; font-weight: 600;
+        background: #FFFBEB; color: #B45309; font-weight: 600;
       }
     `);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
@@ -489,7 +544,10 @@
     const hideCurrent = document.createElement('button');
     hideCurrent.type = 'button';
     hideCurrent.className = 'boss-job-helper-hide-current';
-    hideCurrent.textContent = '隐藏当前';
+    const hideCurrentKey = document.createElement('kbd');
+    hideCurrentKey.className = 'boss-job-helper-kbd';
+    hideCurrentKey.textContent = 'H';
+    hideCurrent.append('隐藏当前', hideCurrentKey);
     hideCurrent.title = '隐藏当前岗位（快捷键 H）';
     hideCurrent.addEventListener('click', event => {
       stopButtonEvent(event);
@@ -1072,7 +1130,9 @@
     return {
       title: element.querySelector(nameSelector)?.textContent.trim() || '',
       company: element.querySelector(companySelector)?.textContent.trim() || '',
-      salary: firstCardText(element, salarySelector),
+      salary: typeof decodeSalaryText === 'function'
+        ? decodeSalaryText(firstCardText(element, salarySelector))
+        : firstCardText(element, salarySelector),
       area: firstCardText(element, areaSelector),
       url: jobUrl(id),
     };

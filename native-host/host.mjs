@@ -18,11 +18,21 @@ import {
   buildResumeParsePrompt,
   extractAndValidateResumeJson,
 } from '../resume-schema.mjs';
+import copilotSchema from '../copilot-schema.js';
+
+const {
+  isValidTaskMode,
+  getCopilotJsonSchemaString,
+  buildCopilotPrompt,
+  buildCopilotRepairPrompt,
+  extractAndValidateCopilotJson,
+} = copilotSchema;
 
 export const HOST_NAME = 'com.newgang.resume_bridge';
-export const HOST_VERSION = '2.0.1';
+export const HOST_VERSION = '2.1.0';
 
 const SCHEMA_JSON_STRING = JSON.stringify(BOSS_RESUME_JSON_SCHEMA);
+const COPILOT_MAX_ATTEMPTS = 3;
 
 // ---- Native Messaging Framing (4-byte uint32 LE + UTF-8 JSON) ----
 
@@ -158,6 +168,7 @@ export function classifyAgentError(stderr, stdout, exitCode, err) {
 // ---- Child Process Execution & Clean Process-Group Termination ----
 
 const liveChildren = new Set();
+const childTerminations = new Map();
 
 function signalChildTree(child, sig) {
   if (!child) return;
@@ -177,28 +188,52 @@ function signalChildTree(child, sig) {
 }
 
 function killChildTree(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    let done = false;
+  if (!child) return Promise.resolve();
+  const pending = childTerminations.get(child);
+  if (pending) return pending;
+
+  const pid = child.pid;
+  const group = process.platform !== 'win32' && Number.isInteger(pid) && pid > 0 ? -pid : null;
+  const childExited = () => child.exitCode !== null || child.signalCode !== null;
+  const treeGone = () => {
+    if (group === null) return childExited();
+    try {
+      process.kill(group, 0);
+      return false;
+    } catch (err) {
+      return err.code === 'ESRCH';
+    }
+  };
+  if (treeGone()) return Promise.resolve();
+
+  const termination = new Promise((resolve) => {
     const finish = () => {
-      if (done) return;
-      done = true;
       clearTimeout(forceTimer);
       clearTimeout(hardTimer);
+      child.off('close', finishIfGone);
+      child.off('exit', finishIfGone);
+      childTerminations.delete(child);
       resolve();
     };
-    child.once('close', finish);
-    child.once('exit', finish);
-    signalChildTree(child, 'SIGTERM');
+    const finishIfGone = () => {
+      if (treeGone()) finish();
+    };
+    // Group members can survive the leader and close all of its pipes.
     const forceTimer = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) {
+      if (treeGone()) {
+        finish();
+      } else {
         signalChildTree(child, 'SIGKILL');
+        if (childExited()) finish();
       }
     }, 1200);
     const hardTimer = setTimeout(finish, 2500);
-    forceTimer.unref?.();
-    hardTimer.unref?.();
+    child.once('close', finishIfGone);
+    child.once('exit', finishIfGone);
+    signalChildTree(child, 'SIGTERM');
   });
+  childTerminations.set(child, termination);
+  return termination;
 }
 
 function trackChild(child) {
@@ -210,17 +245,19 @@ function trackChild(child) {
 }
 
 async function terminateAllChildren() {
-  const running = [...liveChildren];
-  if (running.length === 0) return;
-  await Promise.all(running.map((child) => killChildTree(child)));
+  const pending = [...childTerminations.values()];
+  for (const child of liveChildren) {
+    if (!childTerminations.has(child)) pending.push(killChildTree(child));
+  }
+  await Promise.all(pending);
 }
 
-function createTempSchemaFile() {
+function createTempSchemaFile(schemaJsonString = SCHEMA_JSON_STRING, prefix = 'newgang-boss-resume-schema') {
   const file = path.join(
     os.tmpdir(),
-    `newgang-boss-resume-schema-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`
+    `${prefix}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`
   );
-  fs.writeFileSync(file, SCHEMA_JSON_STRING, { encoding: 'utf8', mode: 0o600 });
+  fs.writeFileSync(file, schemaJsonString, { encoding: 'utf8', mode: 0o600 });
   return file;
 }
 
@@ -233,7 +270,7 @@ function safeUnlink(filePath) {
   }
 }
 
-export function buildCliInvocation(agent, prompt, timeoutMs) {
+export function buildCliInvocation(agent, prompt, timeoutMs, schemaJsonString = SCHEMA_JSON_STRING) {
   const timeoutSec = Math.max(15, Math.ceil(timeoutMs / 1000));
   switch (agent.id) {
     case 'agy':
@@ -241,7 +278,7 @@ export function buildCliInvocation(agent, prompt, timeoutMs) {
         command: agent.command,
         args: [
           '--output-format', 'json',
-          '--json-schema', SCHEMA_JSON_STRING,
+          '--json-schema', schemaJsonString,
           '--disable-slash-commands',
           '--effort', 'low',
           '--print-timeout', `${timeoutSec}s`,
@@ -256,7 +293,7 @@ export function buildCliInvocation(agent, prompt, timeoutMs) {
         args: [
           '-p',
           '--output-format', 'json',
-          '--json-schema', SCHEMA_JSON_STRING,
+          '--json-schema', schemaJsonString,
           '--tools', '',
           '--no-session-persistence',
           '--strict-mcp-config',
@@ -266,7 +303,7 @@ export function buildCliInvocation(agent, prompt, timeoutMs) {
         cleanupFile: null,
       };
     case 'codex': {
-      const schemaFile = createTempSchemaFile();
+      const schemaFile = createTempSchemaFile(schemaJsonString);
       return {
         command: agent.command,
         args: [
@@ -301,14 +338,14 @@ export function buildCliInvocation(agent, prompt, timeoutMs) {
   }
 }
 
-function runCliAgent(agent, prompt, { signal, timeoutMs, env }) {
+function runCliAgent(agent, prompt, { signal, timeoutMs, env }, schemaJsonString) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(Object.assign(new Error('Cancelled'), { code: 'cancelled', name: 'AbortError' }));
       return;
     }
 
-    const invocation = buildCliInvocation(agent, prompt, timeoutMs);
+    const invocation = buildCliInvocation(agent, prompt, timeoutMs, schemaJsonString);
     const child = trackChild(
       spawn(invocation.command, invocation.args, {
         cwd: os.tmpdir(),
@@ -528,25 +565,28 @@ function runAcpAgent(agent, prompt, { signal, timeoutMs, env }) {
   });
 }
 
-// ---- Orchestrated Parse Pipeline: Validate -> Repair Retry -> Fatal Abort ----
+// ---- Structured Agent Tasks: Validate -> Repair Retry -> Fatal Abort ----
 
-export async function parseResumeWithAgent({
+async function runStructuredAgentTask({
   agent,
-  resumeText,
-  maxRetries = LIMITS.maxRetries,
-  timeoutMs = LIMITS.agentTimeoutMs,
+  initialPrompt,
+  schemaJsonString,
+  validateOutput,
+  buildRepair,
+  maxAttempts = 3,
+  timeoutMs = 90000,
   signal,
   onProgress,
+  taskLabel,
   runner,
   searchPaths,
 }) {
-  const maxAttempts = Math.max(1, Math.min(3, Number(maxRetries) + 1));
   const env = {
     ...process.env,
     PATH: (searchPaths || buildSearchPaths()).join(path.delimiter),
   };
 
-  let prompt = buildResumeParsePrompt(resumeText);
+  let prompt = initialPrompt;
   let lastErrors = [];
   let lastOutput = '';
 
@@ -567,16 +607,17 @@ export async function parseResumeWithAgent({
       maxAttempts,
       message:
         attempt === 1
-          ? `正在调用 ${agent.name} 解析简历（第 1/${maxAttempts} 次）…`
+          ? `正在调用 ${agent.name} ${taskLabel}（第 1/${maxAttempts} 次）…`
           : `JSON 校验未通过，正在让 ${agent.name} 自动修正（第 ${attempt}/${maxAttempts} 次）…`,
     });
 
     let execResult;
     try {
-      const execute =
-        runner ||
-        (agent.protocol === 'acp' ? runAcpAgent : runCliAgent);
-      execResult = await execute(agent, prompt, { signal, timeoutMs, env });
+      const execute = runner || (agent.protocol === 'acp' ? runAcpAgent : null);
+      const options = { signal, timeoutMs, env };
+      execResult = execute
+        ? await execute(agent, prompt, options)
+        : await runCliAgent(agent, prompt, options, schemaJsonString);
     } catch (err) {
       const classified = classifyAgentError(err?.stderr || '', '', null, err);
       if (classified.fatal || attempt >= maxAttempts) {
@@ -622,7 +663,7 @@ export async function parseResumeWithAgent({
       maxAttempts,
       message: '正在执行 Schema 严格校验与字段对齐…',
     });
-    const validated = extractAndValidateResumeJson(lastOutput);
+    const validated = validateOutput(lastOutput);
     if (validated.ok) {
       return {
         ok: true,
@@ -636,7 +677,7 @@ export async function parseResumeWithAgent({
 
     lastErrors = validated.errors;
     if (attempt < maxAttempts) {
-      prompt = buildRepairPrompt(resumeText, lastOutput, lastErrors);
+      prompt = buildRepair(lastOutput, lastErrors);
     }
   }
 
@@ -648,6 +689,67 @@ export async function parseResumeWithAgent({
     attempt: maxAttempts,
     errors: lastErrors,
   };
+}
+
+export async function parseResumeWithAgent({
+  agent,
+  resumeText,
+  maxRetries = LIMITS.maxRetries,
+  timeoutMs = LIMITS.agentTimeoutMs,
+  signal,
+  onProgress,
+  runner,
+  searchPaths,
+}) {
+  return runStructuredAgentTask({
+    agent,
+    initialPrompt: buildResumeParsePrompt(resumeText),
+    schemaJsonString: SCHEMA_JSON_STRING,
+    validateOutput: extractAndValidateResumeJson,
+    buildRepair: (lastOutput, errors) => buildRepairPrompt(resumeText, lastOutput, errors),
+    maxAttempts: Math.max(1, Math.min(3, Number(maxRetries) + 1)),
+    timeoutMs,
+    signal,
+    onProgress,
+    taskLabel: '解析简历',
+    runner,
+    searchPaths,
+  });
+}
+
+function invalidCopilotRequest() {
+  return { ok: false, code: 'invalid_request', message: '岗位助手任务或模式无效，定制开场白必须结合简历。' };
+}
+
+export async function runCopilotWithAgent({
+  task,
+  mode,
+  agent,
+  resumeContext,
+  jobContext,
+  styleHint,
+  maxAttempts = COPILOT_MAX_ATTEMPTS,
+  timeoutMs = 90000,
+  signal,
+  onProgress,
+}) {
+  if (!isValidTaskMode(task, mode)) return invalidCopilotRequest();
+
+  const context = { resumeContext, jobContext, styleHint };
+  return runStructuredAgentTask({
+    agent,
+    initialPrompt: buildCopilotPrompt(task, mode, context),
+    schemaJsonString: getCopilotJsonSchemaString(task, mode),
+    validateOutput: (raw) => extractAndValidateCopilotJson(task, mode, raw),
+    buildRepair: (lastOutput, errors) => buildCopilotRepairPrompt(task, mode, context, lastOutput, errors),
+    maxAttempts: Number.isFinite(maxAttempts)
+      ? Math.max(1, Math.min(COPILOT_MAX_ATTEMPTS, Math.trunc(maxAttempts)))
+      : COPILOT_MAX_ATTEMPTS,
+    timeoutMs,
+    signal,
+    onProgress,
+    taskLabel: '执行岗位助手任务',
+  });
 }
 
 // ---- Local Vault Filesystem ----
@@ -1253,6 +1355,91 @@ function startHost() {
         activeJobs.delete(requestId);
       }
       send({ type: 'cancel:ack', requestId, ok: true });
+      return;
+    }
+
+    if (msg.type === 'copilot:run') {
+      const startedAt = Date.now();
+      const { task, mode, resumeContext, jobContext, styleHint } = msg;
+      const sendResult = ({ ok, data, warnings, code, message }, agent) => {
+        const result = {
+          type: 'copilot:result',
+          requestId,
+          ok,
+          task: typeof task === 'string' ? task : undefined,
+          mode: typeof mode === 'string' ? mode : undefined,
+          data,
+          warnings,
+          agentId: agent?.id || '',
+          agentLabel: agent?.name || '',
+          durationMs: Date.now() - startedAt,
+          code,
+          message,
+        };
+        for (const frame of buildVaultWireMessages(result, requestId)) send(frame);
+      };
+
+      if (!isValidTaskMode(task, mode)) {
+        sendResult(invalidCopilotRequest());
+        return;
+      }
+
+      const agents = detectLocalAgents();
+      const explicitId = typeof msg.agentId === 'string' ? msg.agentId.trim() : '';
+      const chosen = explicitId
+        ? agents.find((a) => explicitId === 'opencode' ? a.id.startsWith('opencode-') : a.id === explicitId)
+        : agents[0];
+      if (!chosen) {
+        sendResult({
+          ok: false,
+          code: 'binary_missing',
+          message: explicitId
+            ? `所选本地 Agent（${explicitId}）当前不可用，请重新检测后再试。`
+            : '未检测到可用的本地 Agent（支持 agy / claude / codex / opencode / gemini）。',
+        });
+        return;
+      }
+
+      activeJobs.get(requestId)?.abort();
+      const controller = new AbortController();
+      activeJobs.set(requestId, controller);
+
+      const sendProgress = (progress) => {
+        send({
+          type: 'copilot:progress',
+          requestId,
+          ...progress,
+          stage: progress.stage === 'retrying' ? 'repairing' : progress.stage,
+          elapsedMs: Date.now() - startedAt,
+        });
+      };
+      try {
+        sendProgress({
+          stage: 'starting',
+          attempt: 1,
+          maxAttempts: COPILOT_MAX_ATTEMPTS,
+          message: '正在准备岗位助手任务…',
+        });
+        const result = await runCopilotWithAgent({
+          task,
+          mode,
+          agent: chosen,
+          resumeContext,
+          jobContext,
+          styleHint,
+          signal: controller.signal,
+          onProgress: sendProgress,
+        });
+        sendResult(result, chosen);
+      } catch (err) {
+        sendResult({
+          ok: false,
+          code: 'host_error',
+          message: err?.message || 'Native Host 内部错误',
+        }, chosen);
+      } finally {
+        if (activeJobs.get(requestId) === controller) activeJobs.delete(requestId);
+      }
       return;
     }
 

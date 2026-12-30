@@ -9,6 +9,7 @@ const path = require('path');
 const root = path.resolve(__dirname, '..');
 const jsFiles = [
   'core.js',
+  'copilot-schema.js',
   'vault.js',
   'background.js',
   'content.js',
@@ -26,6 +27,7 @@ const esmFiles = [
   'native-host/install.mjs',
   'tests/resume-check.mjs',
   'tests/vault-check.mjs',
+  'tests/copilot-check.mjs',
 ];
 const scriptFiles = [...jsFiles, ...esmFiles];
 
@@ -63,6 +65,12 @@ for (const script of ['popup.js', 'dashboard.js', 'resume-panel.mjs']) {
     assert(htmlIds.has(id), `Missing id="${id}" in ${base}.html`);
   }
   assert(!html.includes('<select') && !/<select\b/i.test(html), `Unexpected <select> dropdown in ${base}.html`);
+  if (script === 'dashboard.js') {
+    const sources = [...html.matchAll(/<script\b[^>]*\ssrc\s*=\s*(['"])([^'"]+)\1/gi)].map(match => match[2]);
+    const schemaIndex = sources.indexOf('copilot-schema.js');
+    assert(schemaIndex >= 0 && schemaIndex < sources.indexOf('dashboard.js'),
+      'dashboard.html must load copilot-schema.js before dashboard.js');
+  }
 }
 
 // 4. Bundled PDF.js assets must be present and private to the extension.
@@ -119,6 +127,9 @@ for (const file of scanFiles) {
   for (const pattern of secretPatterns) {
     assert(!pattern.test(content), `Potential secret detected in ${file}`);
   }
+  if (file === 'chat.js' || file === 'records.js') {
+    assert.doesNotMatch(content, /\binnerHTML\b/, `Unexpected innerHTML in ${file}`);
+  }
   if (resumeRuntimeFiles.has(file)) {
     if (file === 'resume-panel.mjs') {
       // Side panel may persist user-approved local parse history strictly in chrome.storage.local (never sync/web storage).
@@ -165,7 +176,13 @@ assert.strictEqual(C.areaFiltered('上海·浦东新区·临港', '浦东', '临
 assert.strictEqual(C.areaFiltered('', '浦东', '临港'), false);
 assert.deepStrictEqual(C.parseSalaryRange('20-35K·15薪'), { min: 20, max: 35 });
 assert.strictEqual(C.parseSalaryRange('300-400元/天'), null);
+assert.strictEqual(C.decodeSalaryText('\ue032\ue036-\ue033\ue036K·\ue032\ue035薪'), '15-25K·14薪');
+assert.deepStrictEqual(C.parseSalaryRange('\ue032\ue036-\ue033\ue036K·\ue032\ue035薪'), { min: 15, max: 25 });
+assert.strictEqual(C.normalizeJobRecord({ id: 'j-pua', salary: '\ue032\ue037-\ue034\ue031K' }).salary, '16-30K');
+assert.strictEqual(C.decodeSalaryText('\ue031\ue038-\ue033\ue030K'), '\ue031\ue038-\ue033\ue030K');
+assert.strictEqual(C.normalizeJobRecord({ id: 'j-mixed', salary: '\ue031\ue038-\ue033\ue030K' }).salary, '\ue031\ue038-\ue033\ue030K');
 assert.strictEqual(C.parseSalaryRange('\ue031\ue038-\ue033\ue030K'), null);
+assert.strictEqual(C.parseSalaryRange('\ue100\ue101-\ue102\ue103K'), null);
 assert.strictEqual(C.parseActivityRank('刚刚活跃'), 0);
 assert.strictEqual(C.parseActivityRank('本月活跃'), 4);
 assert.strictEqual(C.isLowActivity('本月活跃'), true);
@@ -214,7 +231,8 @@ assert.strictEqual(parsed.stats.jobs, 1);
 assert.strictEqual(parsed.stats.hidden, 1);
 assert.strictEqual(C.parseBackupPayload('{bad json').ok, false);
 
-execFileSync(process.execPath, [path.join(root, 'tests', 'resume-check.mjs')], { stdio: 'inherit' });
-execFileSync(process.execPath, [path.join(root, 'tests', 'vault-check.mjs')], { stdio: 'inherit' });
+for (const file of ['resume-check.mjs', 'vault-check.mjs', 'copilot-check.mjs']) {
+  execFileSync(process.execPath, [path.join(root, 'tests', file)], { stdio: 'inherit' });
+}
 
 console.log(`All checks passed (v${manifest.version}, ${scriptFiles.length} scripts verified).`);

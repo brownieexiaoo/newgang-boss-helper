@@ -280,7 +280,9 @@
       const title =
         typeof val.title === 'string' && val.title.trim() ? val.title.trim() : fallbackTitle;
       const company = typeof val.company === 'string' ? val.company.trim() : '';
-      const salary = typeof val.salary === 'string' ? val.salary.trim() : '';
+      const salary = typeof val.salary === 'string'
+        ? (typeof Core?.decodeSalaryText === 'function' ? Core.decodeSalaryText(val.salary) : val.salary.trim())
+        : '';
       const area = typeof val.area === 'string' ? val.area.trim() : '';
       const url = safeJobDetailUrl(val.url, cleanId) || fallbackUrl;
       const legacy =
