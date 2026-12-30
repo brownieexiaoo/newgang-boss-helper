@@ -88,6 +88,9 @@
     vaultGateHint: document.getElementById('vault-gate-hint'),
 
     funnelFilters: document.getElementById('funnel-filters'),
+    funnelOtherWrap: document.getElementById('funnelOtherWrap'),
+    funnelOtherBtn: document.getElementById('funnelOtherBtn'),
+    funnelOtherMenu: document.getElementById('funnelOtherMenu'),
     clearDemoBtn: document.getElementById('clear-demo-btn'),
 
     searchInput: document.getElementById('search-input'),
@@ -115,13 +118,19 @@
     editorDeleteConfirmYes: document.getElementById('editor-delete-confirm-yes'),
     editorDeleteConfirmNo: document.getElementById('editor-delete-confirm-no'),
     editorUpdatedAt: document.getElementById('editor-updated-at'),
+    editorStageCapsuleBtn: document.getElementById('editorStageCapsuleBtn'),
+    editorStageDot: document.getElementById('editorStageDot'),
+    editorStageLabel: document.getElementById('editorStageLabel'),
+    editorStageDots: document.getElementById('editorStageDots'),
     editorStages: document.getElementById('editor-stages'),
     editorNextStep: document.getElementById('editor-next-step'),
     editorDirtyHint: document.getElementById('editor-dirty-hint'),
     editorSaveBtn: document.getElementById('editor-save-btn'),
     editorMemo: document.getElementById('editor-memo'),
 
-    detailTabAnalysisBtn: document.getElementById('detailTabAnalysisBtn'),
+    aiTabMatchBtn: document.getElementById('aiTabMatchBtn'),
+    aiTabGreetingBtn: document.getElementById('aiTabGreetingBtn'),
+    aiTabInterviewBtn: document.getElementById('aiTabInterviewBtn'),
     detailTabNotesBtn: document.getElementById('detailTabNotesBtn'),
     detailTabJdBtn: document.getElementById('detailTabJdBtn'),
     detailPanelAnalysis: document.getElementById('detailPanelAnalysis'),
@@ -129,10 +138,8 @@
     detailPanelJd: document.getElementById('detailPanelJd'),
     detailNotesBadge: document.getElementById('detailNotesBadge'),
 
-    aiCopilotSection: document.getElementById('aiCopilotSection'),
     aiSummaryBadge: document.getElementById('aiSummaryBadge'),
     aiSummaryStaleBadge: document.getElementById('aiSummaryStaleBadge'),
-    aiCopilotBody: document.getElementById('aiCopilotBody'),
     aiResumePickerWrap: document.getElementById('aiResumePickerWrap'),
     aiResumePickerBtn: document.getElementById('aiResumePickerBtn'),
     aiResumePickerText: document.getElementById('aiResumePickerText'),
@@ -143,9 +150,6 @@
     aiAgentMenu: document.getElementById('aiAgentMenu'),
     aiGoImportResumeBtn: document.getElementById('aiGoImportResumeBtn'),
     aiManualToggleBtn: document.getElementById('aiManualToggleBtn'),
-    aiTabMatchBtn: document.getElementById('aiTabMatchBtn'),
-    aiTabGreetingBtn: document.getElementById('aiTabGreetingBtn'),
-    aiTabInterviewBtn: document.getElementById('aiTabInterviewBtn'),
     aiRunBtn: document.getElementById('aiRunBtn'),
     aiStopBtn: document.getElementById('aiStopBtn'),
     aiStaleBadge: document.getElementById('aiStaleBadge'),
@@ -219,7 +223,7 @@
     records: [],
     selectedId: null,
     editorRecordId: null,
-    activeDetailTab: 'analysis',
+    activeDetailTab: 'match',
     stageFilter: 'all',
     searchQuery: '',
     isDirty: false,
@@ -255,9 +259,11 @@
   };
 
   const DETAIL_TABS = [
-    ['analysis', els.detailTabAnalysisBtn, els.detailPanelAnalysis],
-    ['notes', els.detailTabNotesBtn, els.detailPanelNotes],
-    ['jd', els.detailTabJdBtn, els.detailPanelJd],
+    ['match', els.aiTabMatchBtn],
+    ['greeting', els.aiTabGreetingBtn],
+    ['interview', els.aiTabInterviewBtn],
+    ['notes', els.detailTabNotesBtn],
+    ['jd', els.detailTabJdBtn],
   ];
 
   const EDITOR_DRAFT_FIELDS = [
@@ -342,12 +348,13 @@
     }
   }
 
-  function formatShortDate(ts) {
+  function formatShortDate(ts, dateOnly = false) {
     const full = Core.formatDateTime(ts);
     if (!full) return '';
     const now = new Date();
     const yearPrefix = `${String(now.getFullYear()).padStart(4, '0')}-`;
-    return full.startsWith(yearPrefix) ? full.slice(5) : full.slice(0, 10);
+    const isCurrentYear = full.startsWith(yearPrefix);
+    return full.slice(isCurrentYear ? 5 : 0, dateOnly || !isCurrentYear ? 10 : undefined);
   }
 
   function stageTone(stage) {
@@ -433,27 +440,33 @@
   }
 
   function setDetailActiveTab(tab) {
+    if (tab !== state.activeDetailTab) closeCopilotMenus();
     state.activeDetailTab = tab;
-    for (const [key, button, panel] of DETAIL_TABS) {
+    const showAnalysis = Object.hasOwn(Core.TASK_TO_AI_KEY, tab);
+    for (const [key, button] of DETAIL_TABS) {
       const active = key === state.activeDetailTab;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-selected', active ? 'true' : 'false');
       button.tabIndex = active ? 0 : -1;
-      panel.hidden = !active;
+      if (active && showAnalysis) els.detailPanelAnalysis.setAttribute('aria-labelledby', button.id);
+    }
+    els.detailPanelAnalysis.hidden = !showAnalysis;
+    els.detailPanelNotes.hidden = tab !== 'notes';
+    els.detailPanelJd.hidden = tab !== 'jd';
+    if (showAnalysis) {
+      state.copilot.activeTab = tab;
+      renderCopilotSection(getActiveRecord());
     }
   }
 
   function applyHashPanel(panel) {
     const tab = resolvePanelToCopilotTab(panel);
     if (!tab) return;
-    setDetailActiveTab('analysis');
-    setCopilotActiveTab(tab);
-    const scrollTarget = els.detailTabAnalysisBtn?.closest('.detail-tabs-bar') || els.aiCopilotSection;
-    if (scrollTarget) {
-      requestAnimationFrame(() => {
-        scrollTarget.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-      });
-    }
+    setDetailActiveTab(tab);
+    const scrollTarget = els.aiTabMatchBtn.closest('.detail-tabs-bar');
+    requestAnimationFrame(() => {
+      scrollTarget.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   function rebuildSortedRecords() {
@@ -2178,38 +2191,49 @@
     });
   }
 
-  /* ---------- Rendering: Header, Funnel Strip & Sidebar ---------- */
+  /* ---------- Rendering: Header, Sidebar Funnel & Records ---------- */
 
   function renderHeaderCount() {
     els.totalCountPill.textContent = `共 ${state.records.length} 个岗位`;
   }
 
-  function createFunnelMetricButton(key, label, count, extraClass = '') {
+  function setFunnelOtherOpen(open) {
+    els.funnelOtherMenu.hidden = !open;
+    els.funnelOtherBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  function createFunnelMetricButton(key, label, count, inOverflow = false) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'funnel-item';
-    if (extraClass) btn.classList.add(extraClass);
-    if (count === 0) btn.classList.add('is-zero');
-    const isActive = state.stageFilter === key;
-    if (isActive) btn.classList.add('is-active');
-    btn.setAttribute('role', 'tab');
-    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    btn.className = inOverflow ? 'funnel-other-item' : 'funnel-item';
+    btn.setAttribute('role', inOverflow ? 'menuitem' : 'tab');
     btn.dataset.stage = key;
-
-    const countSpan = document.createElement('span');
-    countSpan.className = 'funnel-count';
-    countSpan.textContent = String(count);
+    if (!inOverflow) {
+      const isActive = state.stageFilter === key;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+      if (key === 'all') btn.classList.add('is-all');
+      if (key === 'offer') btn.classList.add('is-offer');
+      if (key === 'rejected') btn.classList.add('is-muted');
+    }
+    if (count === 0) btn.classList.add('is-zero');
 
     const labelSpan = document.createElement('span');
     labelSpan.className = 'funnel-label';
     labelSpan.textContent = label;
 
-    btn.append(countSpan, labelSpan);
+    const countSpan = document.createElement('span');
+    countSpan.className = 'funnel-count';
+    countSpan.textContent = String(count);
+
+    btn.append(labelSpan, countSpan);
     btn.addEventListener('click', () => {
       if (state.stageFilter === key) return;
+      setFunnelOtherOpen(false);
       state.stageFilter = key;
       renderFunnelStrip();
       renderRecordsList();
+      els.funnelFilters.querySelector('.is-active').focus();
     });
     return btn;
   }
@@ -2229,34 +2253,21 @@
       }
     }
 
-    const frag = document.createDocumentFragment();
-    frag.appendChild(createFunnelMetricButton('all', '全部', counts.all, 'is-all'));
+    const visible = document.createDocumentFragment();
+    const overflow = document.createDocumentFragment();
+    visible.appendChild(createFunnelMetricButton('all', '全部', counts.all));
 
-    const leftDivider = document.createElement('span');
-    leftDivider.className = 'funnel-divider';
-    leftDivider.setAttribute('aria-hidden', 'true');
-    frag.appendChild(leftDivider);
-
-    for (const stage of Core.JOB_STAGES) {
-      if (stage.key === 'rejected') continue;
-      const extraClass = stage.key === 'offer' ? 'is-offer' : '';
-      frag.appendChild(createFunnelMetricButton(stage.key, stage.label, counts[stage.key] || 0, extraClass));
+    for (const { key, label } of Core.JOB_STAGES) {
+      const count = counts[key];
+      const inOverflow = count === 0 && key !== state.stageFilter;
+      const target = inOverflow ? overflow : visible;
+      target.appendChild(createFunnelMetricButton(key, label, count, inOverflow));
     }
 
-    const rightDivider = document.createElement('span');
-    rightDivider.className = 'funnel-divider';
-    rightDivider.setAttribute('aria-hidden', 'true');
-    frag.appendChild(rightDivider);
-
-    const rejectedStage = Core.JOB_STAGES.find(stage => stage.key === 'rejected') || {
-      key: 'rejected',
-      label: '已结束',
-    };
-    frag.appendChild(
-      createFunnelMetricButton(rejectedStage.key, rejectedStage.label, counts[rejectedStage.key] || 0, 'is-muted')
-    );
-
-    els.funnelFilters.replaceChildren(frag);
+    els.funnelOtherWrap.hidden = !overflow.firstElementChild;
+    if (els.funnelOtherWrap.hidden) setFunnelOtherOpen(false);
+    els.funnelFilters.replaceChildren(visible);
+    els.funnelOtherMenu.replaceChildren(overflow);
     els.clearDemoBtn.hidden = !hasDemoRecords;
   }
 
@@ -2272,93 +2283,56 @@
     }
     btn.dataset.id = record.id;
 
-    // Row 1: Title + Salary
-    const row1 = document.createElement('div');
-    row1.className = 'record-card-row1';
+    const top = document.createElement('span');
+    top.className = 'record-top';
 
     const titleEl = document.createElement('span');
     titleEl.className = 'record-title';
     titleEl.textContent = record.title || '未命名岗位';
-    row1.appendChild(titleEl);
+    top.appendChild(titleEl);
 
     if (record.salary) {
       const salaryEl = document.createElement('span');
       salaryEl.className = 'record-salary';
       salaryEl.textContent = record.salary;
-      row1.appendChild(salaryEl);
-    }
-    btn.appendChild(row1);
-
-    // Row 2: Company · Area
-    const subParts = [];
-    if (record.company) subParts.push(record.company);
-    if (record.area) subParts.push(record.area);
-    const subEl = document.createElement('div');
-    subEl.className = 'record-sub';
-    subEl.textContent = subParts.length ? subParts.join(' · ') : '未填写公司或地区';
-    btn.appendChild(subEl);
-
-    // Row 3: Stage pill + nextStep badge
-    const badges = document.createElement('div');
-    badges.className = 'record-badges';
-
-    const stagePill = document.createElement('span');
-    stagePill.className = `pill pill-${stageTone(record.stage)}`;
-    stagePill.textContent = Core.jobStageLabel(record.stage);
-    badges.appendChild(stagePill);
-
-    const verdict = record.ai?.match?.verdict;
-    if (verdict && VERDICT_META[verdict]) {
-      const verdictInfo = VERDICT_META[verdict];
-      const verdictPill = document.createElement('span');
-      verdictPill.className = `pill pill-ai-verdict ai-verdict-${verdictInfo.tone}`;
-      verdictPill.textContent = verdictInfo.shortLabel;
-      verdictPill.title = `AI 诊断：${verdictInfo.label}`;
-      badges.appendChild(verdictPill);
+      top.appendChild(salaryEl);
     }
 
-    if (record.id.startsWith('demo-')) {
-      const demoPill = document.createElement('span');
-      demoPill.className = 'pill pill-demo';
-      demoPill.textContent = '示例';
-      badges.appendChild(demoPill);
+    const bottom = document.createElement('span');
+    bottom.className = 'record-bottom';
+
+    const company = document.createElement('span');
+    company.className = 'record-company';
+    company.textContent = record.company || '未填写公司';
+
+    const status = document.createElement('span');
+    status.className = 'record-status';
+
+    const dot = document.createElement('span');
+    dot.className = `record-dot tone-${stageTone(record.stage)}`;
+    dot.setAttribute('aria-hidden', 'true');
+
+    const stage = document.createElement('span');
+    stage.className = 'record-stage';
+    stage.textContent = Core.jobStageLabel(record.stage);
+    status.append(dot, stage);
+
+    const verdict = VERDICT_META[record.ai?.match?.verdict];
+    if (verdict) {
+      const verdictText = document.createElement('span');
+      verdictText.className = `record-verdict ai-verdict-${verdict.tone}`;
+      verdictText.textContent = verdict.shortLabel;
+      verdictText.title = `AI 诊断：${verdict.label}`;
+      status.appendChild(verdictText);
     }
 
-    if (record.nextStep) {
-      const nextEl = document.createElement('span');
-      nextEl.className = 'record-next-step';
-      nextEl.textContent = record.nextStep;
-      nextEl.title = record.nextStep;
-      badges.appendChild(nextEl);
-    }
-    btn.appendChild(badges);
+    const date = document.createElement('span');
+    date.className = 'record-date';
+    date.textContent = formatShortDate(record.updatedAt, true);
+    status.appendChild(date);
 
-    // Row 4: Memo/annotation counts + updated date
-    const foot = document.createElement('div');
-    foot.className = 'record-foot';
-
-    const countsWrap = document.createElement('span');
-    countsWrap.className = 'record-counts';
-
-    if (record.memo) {
-      const memoTag = document.createElement('span');
-      memoTag.className = 'record-count-tag';
-      memoTag.textContent = `笔记 ${record.memo.length} 字`;
-      countsWrap.appendChild(memoTag);
-    }
-
-    if (record.annotations.length > 0) {
-      const annTag = document.createElement('span');
-      annTag.className = 'record-count-tag';
-      annTag.textContent = `批注 ${record.annotations.length}`;
-      countsWrap.appendChild(annTag);
-    }
-
-    const timeEl = document.createElement('span');
-    timeEl.textContent = formatShortDate(record.updatedAt);
-
-    foot.append(countsWrap, timeEl);
-    btn.appendChild(foot);
+    bottom.append(company, status);
+    btn.append(top, bottom);
 
     btn.addEventListener('click', () => {
       selectJob(record.id);
@@ -2384,7 +2358,7 @@
         els.loadDemoBtn.hidden = false;
       } else {
         els.recordsEmptyTitle.textContent = '没有匹配的岗位';
-        els.recordsEmptyDesc.textContent = '试试调整搜索词或切换回顶部「全部」阶段查看所有记录。';
+        els.recordsEmptyDesc.textContent = '试试调整搜索词或切换到「全部」查看所有岗位。';
         els.recordsEmptyAction.textContent = '重置筛选';
         els.recordsEmptyAction.dataset.mode = 'reset';
         els.loadDemoBtn.hidden = true;
@@ -2404,9 +2378,24 @@
 
   /* ---------- Rendering: Editor ---------- */
 
+  function setEditorStageSelectorOpen(open) {
+    els.editorStages.hidden = !open;
+    els.editorStageCapsuleBtn.setAttribute('aria-expanded', String(open));
+  }
+
   function renderStageSelector(activeStage) {
+    els.editorStageDot.className = `stage-capsule-dot tone-${stageTone(activeStage)}`;
+    els.editorStageLabel.textContent = Core.jobStageLabel(activeStage);
+
     const frag = document.createDocumentFragment();
-    for (const stage of Core.JOB_STAGES) {
+    const dots = document.createDocumentFragment();
+    const activeIndex = Core.JOB_STAGES.findIndex(stage => stage.key === activeStage);
+    for (const [index, stage] of Core.JOB_STAGES.entries()) {
+      if (stage.key !== 'rejected') {
+        const dot = document.createElement('span');
+        dot.className = activeStage !== 'rejected' && index <= activeIndex ? 'sp-dot filled' : 'sp-dot';
+        dots.appendChild(dot);
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `stage-pill-btn tone-${stageTone(stage.key)}`;
@@ -2415,9 +2404,14 @@
       btn.setAttribute('role', 'radio');
       btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
       btn.textContent = stage.label;
-      btn.addEventListener('click', () => handleStageTransition(stage.key));
+      btn.addEventListener('click', () => {
+        setEditorStageSelectorOpen(false);
+        els.editorStageCapsuleBtn.focus();
+        handleStageTransition(stage.key);
+      });
       frag.appendChild(btn);
     }
+    els.editorStageDots.replaceChildren(dots);
     els.editorStages.replaceChildren(frag);
   }
 
@@ -3144,30 +3138,11 @@
     };
   }
 
-  function setCopilotActiveTab(tab) {
-    if (!Core.TASK_TO_AI_KEY[tab]) return;
-    state.copilot.activeTab = tab;
-    renderCopilotSection(getActiveRecord());
-  }
-
   function setCopilotManualOpen(open) {
     state.copilot.manualOpen = Boolean(open);
     els.aiManualPanel.hidden = !state.copilot.manualOpen;
     els.aiManualToggleBtn.setAttribute('aria-pressed', state.copilot.manualOpen ? 'true' : 'false');
     els.aiManualToggleBtn.classList.toggle('is-active', state.copilot.manualOpen);
-  }
-
-  function renderCopilotTabs() {
-    const tabMap = [
-      ['match', els.aiTabMatchBtn],
-      ['greeting', els.aiTabGreetingBtn],
-      ['interview', els.aiTabInterviewBtn],
-    ];
-    for (const [key, btn] of tabMap) {
-      const active = state.copilot.activeTab === key;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    }
   }
 
   function renderCopilotHeaderSummary(record) {
@@ -3465,7 +3440,7 @@
       sec.appendChild(heading);
       sec.appendChild(createCopilotPairList(match.highlights, 'is-evidence', [
         { label: 'JD 要求', field: 'requirement' },
-        { label: '简历证据', field: 'evidence', tone: 'is-ok' },
+        { label: '你的简历证据', field: 'evidence', tone: 'is-ok' },
       ]));
       wrap.appendChild(sec);
     }
@@ -3781,7 +3756,6 @@
   function renderCopilotSection(record) {
     renderResumePicker();
     renderAgentPicker();
-    renderCopilotTabs();
     setCopilotManualOpen(state.copilot.manualOpen);
     renderCopilotHeaderSummary(record);
     renderCopilotActionBar(record);
@@ -4275,6 +4249,7 @@
     const { preserveDraft = false } = options;
     const recordId = record?.id ?? null;
     if (state.editorRecordId !== recordId) {
+      setEditorStageSelectorOpen(false);
       const prevRecordId = state.editorRecordId;
       if (prevRecordId) {
         const prevQuote = els.annQuoteInput.value;
@@ -4328,13 +4303,8 @@
       }
     }
 
-    if (record.hrActive) {
-      els.editorHrActive.textContent = record.hrActive;
-      els.editorHrActive.hidden = false;
-    } else {
-      els.editorHrActive.textContent = '';
-      els.editorHrActive.hidden = true;
-    }
+    els.editorHrActive.textContent = record.hrActive || '';
+    els.editorHrActive.parentElement.hidden = !record.hrActive;
 
     const rawUrl = safeHttpUrl(record.url);
     const isSyntheticUrl =
@@ -5005,6 +4975,9 @@
       if (els.vaultMenu && !els.vaultMenu.hidden && els.vaultMenuWrap && !els.vaultMenuWrap.contains(event.target)) {
         closeVaultMenu();
       }
+      if (!els.funnelOtherMenu.hidden && !els.funnelOtherWrap.contains(event.target)) {
+        setFunnelOtherOpen(false);
+      }
       if (els.aiResumeMenu && !els.aiResumeMenu.hidden && els.aiResumePickerWrap && !els.aiResumePickerWrap.contains(event.target)) {
         closeResumeMenu();
       }
@@ -5019,7 +4992,7 @@
       }
     });
 
-    // AI Copilot controls, popovers, tabs, manual fallback & memo append
+    // AI Copilot controls, popovers, manual fallback & memo append
     els.aiResumePickerBtn.addEventListener('click', () => {
       if (els.aiResumeMenu.hidden) openResumeMenu();
       else closeResumeMenu();
@@ -5044,9 +5017,6 @@
     els.aiManualToggleBtn.addEventListener('click', () => {
       setCopilotManualOpen(!state.copilot.manualOpen);
     });
-    els.aiTabMatchBtn.addEventListener('click', () => setCopilotActiveTab('match'));
-    els.aiTabGreetingBtn.addEventListener('click', () => setCopilotActiveTab('greeting'));
-    els.aiTabInterviewBtn.addEventListener('click', () => setCopilotActiveTab('interview'));
     els.aiRunBtn.addEventListener('click', handleRunCopilot);
     els.aiStopBtn.addEventListener('click', handleStopCopilot);
     els.aiCopyPromptBtn.addEventListener('click', handleCopyCopilotPrompt);
@@ -5161,6 +5131,10 @@
     els.editorEmptyDemoBtn.addEventListener('click', handleLoadDemoRecords);
 
     // Sidebar controls
+    els.funnelOtherBtn.addEventListener('click', () => {
+      setFunnelOtherOpen(els.funnelOtherMenu.hidden);
+    });
+
     els.searchInput.addEventListener('input', () => {
       state.searchQuery = els.searchInput.value;
       renderRecordsList();
@@ -5207,6 +5181,10 @@
         nextButton.focus();
       });
     }
+
+    els.editorStageCapsuleBtn.addEventListener('click', () => {
+      setEditorStageSelectorOpen(els.editorStages.hidden);
+    });
 
     // Editor dirty tracking (per-field Set for partial saves and non-clobbering sync)
     for (const [fieldName, getInput] of EDITOR_DRAFT_FIELDS) {
@@ -5311,6 +5289,9 @@
         } else if (els.vaultMenu && !els.vaultMenu.hidden) {
           closeVaultMenu();
           els.dirStatus.focus();
+        } else if (!els.funnelOtherMenu.hidden) {
+          setFunnelOtherOpen(false);
+          els.funnelOtherBtn.focus();
         } else if (els.aiResumeMenu && !els.aiResumeMenu.hidden) {
           closeResumeMenu();
           els.aiResumePickerBtn.focus();
@@ -5319,6 +5300,9 @@
           els.aiAgentPickerBtn.focus();
         } else if (!els.editorDeleteConfirm.hidden) {
           els.editorDeleteConfirm.hidden = true;
+        } else if (!els.editorStages.hidden) {
+          setEditorStageSelectorOpen(false);
+          els.editorStageCapsuleBtn.focus();
         }
       }
     });

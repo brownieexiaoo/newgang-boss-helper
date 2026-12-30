@@ -391,6 +391,44 @@
     return icon;
   }
 
+  function createEditorialIcon(size = 13) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns, 'svg');
+    icon.setAttribute('width', String(size));
+    icon.setAttribute('height', String(size));
+    icon.setAttribute('viewBox', '0 0 16 16');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('fill', 'none');
+    icon.setAttribute('stroke', 'currentColor');
+    icon.setAttribute('stroke-width', '1.4');
+    icon.setAttribute('stroke-linecap', 'round');
+    icon.setAttribute('stroke-linejoin', 'round');
+    icon.setAttribute(uiAttribute, '');
+    const rect = document.createElementNS(ns, 'rect');
+    rect.setAttribute('x', '1.5');
+    rect.setAttribute('y', '2');
+    rect.setAttribute('width', '13');
+    rect.setAttribute('height', '12');
+    rect.setAttribute('rx', '2');
+    rect.setAttribute(uiAttribute, '');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M4.5 6h7M4.5 9.5H9');
+    path.setAttribute(uiAttribute, '');
+    icon.append(rect, path);
+    return icon;
+  }
+
+  function copyDraftText(text, button) {
+    if (!text || !navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(text).then(() => {
+      if (!button?.isConnected) return;
+      button.textContent = '已复制';
+      setTimeout(() => {
+        if (button.isConnected) button.textContent = '复制';
+      }, 1400);
+    }, () => {});
+  }
+
   function sendRuntimeMessage(payload) {
     if (!contextAlive()) {
       return Promise.resolve({ ok: false, code: 'context_invalidated', message: '扩展上下文已失效，请刷新页面后重试。' });
@@ -523,142 +561,144 @@
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`
       ${barSelector} {
-        display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
-        box-sizing: border-box; min-width: 0; padding: 8px 10px;
-        background: #FAF7F2; border: 1px solid #E6DFD3; border-radius: 10px;
-        color: #1B1917; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+        box-sizing: border-box; min-width: 0; padding: 7px 10px;
+        background: #FFFFFF; border: 1px solid #E7E7E5; border-radius: 8px;
+        color: #111110; font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
       }
       ${barSelector} [hidden], ${popoverSelector} [hidden] { display: none !important; }
       ${barSelector} .boss-job-helper-chat-brand {
-        display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 2px;
-        font-weight: 650; white-space: nowrap;
+        display: inline-flex; align-items: center; gap: 5px; margin-inline-end: 2px;
+        color: #111110; font-weight: 600; white-space: nowrap;
       }
-      ${barSelector} .boss-job-helper-chat-brand svg { flex: none; color: #C63F1B; }
+      ${barSelector} .boss-job-helper-chat-brand svg { flex: none; color: #111110; }
       ${barSelector} .boss-job-helper-chat-pill {
-        display: inline-flex; align-items: center; gap: 4px;
-        box-sizing: border-box; min-height: 28px; max-width: 100%; height: auto;
-        margin: 0; padding: 3px 10px; border: 1px solid #E6DFD3; border-radius: 999px;
-        background: #FFFFFF; color: #1B1917; font: inherit; white-space: normal;
-        overflow-wrap: anywhere; cursor: pointer;
-        transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        display: inline-flex; align-items: center; gap: 5px;
+        box-sizing: border-box; min-height: 26px; max-width: 100%; height: auto;
+        margin: 0; padding: 2px 9px; border: 1px solid #E7E7E5; border-radius: 6px;
+        background: #F7F7F5; color: #5C5C58; font: inherit; font-size: 12px; font-weight: 500;
+        white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+        transition: background-color 0.13s ease, border-color 0.13s ease, color 0.13s ease;
       }
       ${barSelector} .boss-job-helper-chat-pill:hover {
-        background: #FAF7F2; border-color: #C63F1B; color: #C63F1B;
+        background: #EFEFED; border-color: #D4D4CE; color: #111110;
       }
       ${barSelector} .boss-job-helper-chat-pill:active {
-        background: #C63F1B; border-color: #C63F1B; color: #FFFFFF;
+        background: #111110; border-color: #111110; color: #FFFFFF;
       }
       ${barSelector} .boss-job-helper-chat-pill:focus-visible,
-      ${barSelector} .boss-job-helper-chat-undo:focus-visible { outline: 2px solid #C63F1B; outline-offset: 1px; }
+      ${barSelector} .boss-job-helper-chat-undo:focus-visible { outline: 2px solid #111110; outline-offset: 1px; }
       ${barSelector} .boss-job-helper-chat-ai-trigger {
-        background: #FCECE6; border-color: #F3C7B8; color: #C63F1B; font-weight: 600;
+        background: #111110; border-color: #111110; color: #FFFFFF; font-weight: 500;
       }
       ${barSelector} .boss-job-helper-chat-ai-trigger:hover {
-        background: #F9DDD3; border-color: #C63F1B; color: #B23414;
+        background: #2A2A28; border-color: #2A2A28; color: #FFFFFF;
       }
       ${barSelector} .boss-job-helper-chat-ai-trigger[aria-expanded="true"] {
-        background: #C63F1B; border-color: #C63F1B; color: #FFFFFF;
+        background: #2A2A28; border-color: #111110; color: #FFFFFF;
+        box-shadow: 0 0 0 2px rgba(17, 17, 16, 0.12);
       }
       ${barSelector} .boss-job-helper-chat-status-wrap {
         display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0;
       }
       ${barSelector} .boss-job-helper-chat-status-wrap:empty { display: none; }
-      ${barSelector} .boss-job-helper-chat-status { color: #65584D; overflow-wrap: anywhere; font-size: 12px; }
+      ${barSelector} .boss-job-helper-chat-status { color: #5C5C58; overflow-wrap: anywhere; font-size: 12px; }
       ${barSelector} .boss-job-helper-chat-status:empty { display: none; }
       ${barSelector} .boss-job-helper-chat-undo {
         box-sizing: border-box; min-height: 24px; margin: 0; padding: 1px 8px;
-        border: 1px solid #D5CBB9; border-radius: 999px; background: #FFFFFF;
-        color: #C63F1B; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
-        transition: background-color 0.14s ease, border-color 0.14s ease;
+        border: 1px solid #E7E7E5; border-radius: 6px; background: #FFFFFF;
+        color: #111110; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+        transition: background-color 0.13s ease, border-color 0.13s ease;
       }
-      ${barSelector} .boss-job-helper-chat-undo:hover { background: #FCECE6; border-color: #C63F1B; }
+      ${barSelector} .boss-job-helper-chat-undo:hover { background: #EFEFED; border-color: #D4D4CE; }
 
       ${popoverSelector} {
         position: fixed; z-index: 2147483647; box-sizing: border-box;
         width: min(440px, calc(100vw - 24px)); max-height: min(560px, calc(100vh - 24px));
         display: flex; flex-direction: column; overflow: hidden;
-        background: #FAF7F2; border: 1px solid #D5CBB9; border-radius: 14px;
-        box-shadow: 0 14px 36px rgba(27, 25, 23, 0.18), 0 2px 8px rgba(27, 25, 23, 0.06);
-        color: #1B1917; text-align: left;
-        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+        background: #FFFFFF; border: 1px solid #E7E7E5; border-radius: 10px;
+        box-shadow: 0 12px 32px rgba(17, 17, 16, 0.08), 0 1px 3px rgba(17, 17, 16, 0.04);
+        color: #111110; text-align: left;
+        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
       }
       ${popoverSelector} *, ${popoverSelector} *::before, ${popoverSelector} *::after { box-sizing: border-box; }
       ${popoverSelector} button, ${popoverSelector} textarea { font: inherit; color: inherit; }
       ${popoverSelector} button:focus-visible, ${popoverSelector} textarea:focus-visible, ${popoverSelector} a:focus-visible {
-        outline: 2px solid #C63F1B; outline-offset: 1px;
+        outline: 2px solid #111110; outline-offset: 1px;
       }
 
       ${popoverSelector} .boss-job-helper-ai-head {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        padding: 10px 12px; background: #FFFFFF; border-bottom: 1px solid #E6DFD3; flex: none;
+        padding: 11px 16px; background: #FFFFFF; border-bottom: 1px solid #F0F0EE; flex: none;
       }
-      ${popoverSelector} .boss-job-helper-ai-title-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
-      ${popoverSelector} .boss-job-helper-ai-title-wrap svg { flex: none; color: #C63F1B; }
+      ${popoverSelector} .boss-job-helper-ai-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+      ${popoverSelector} .boss-job-helper-ai-title-wrap svg { flex: none; color: #111110; }
       ${popoverSelector} .boss-job-helper-ai-title {
-        margin: 0; font-size: 13px; font-weight: 700; color: #1B1917; white-space: nowrap;
+        margin: 0; font-size: 13px; font-weight: 600; color: #111110; white-space: nowrap;
       }
       ${popoverSelector} .boss-job-helper-ai-target {
-        font-size: 12px; color: #65584D; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        font-size: 12px; color: #969690; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
-      ${popoverSelector} .boss-job-helper-ai-head-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+      ${popoverSelector} .boss-job-helper-ai-head-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
       ${popoverSelector} .boss-job-helper-ai-mode-btn {
-        min-height: 26px; padding: 2px 9px; border: 1px solid #E6DFD3; border-radius: 999px;
-        background: #FAF7F2; color: #57524A; font-size: 12px; font-weight: 500; cursor: pointer;
-        transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        min-height: 24px; padding: 2px 8px; border: 0; border-radius: 5px;
+        background: transparent; color: #5C5C58; font-size: 12px; font-weight: 500; cursor: pointer;
+        transition: background-color 0.13s ease, color 0.13s ease;
       }
-      ${popoverSelector} .boss-job-helper-ai-mode-btn:hover { border-color: #C63F1B; color: #C63F1B; }
+      ${popoverSelector} .boss-job-helper-ai-mode-btn:hover:enabled { background: #EFEFED; color: #111110; }
+      ${popoverSelector} .boss-job-helper-ai-mode-btn:disabled { opacity: 0.45; cursor: not-allowed; }
       ${popoverSelector} .boss-job-helper-ai-mode-btn[aria-pressed="true"] {
-        background: #FCECE6; border-color: #C63F1B; color: #C63F1B; font-weight: 600;
+        background: #111110; color: #FFFFFF;
       }
       ${popoverSelector} .boss-job-helper-ai-close {
         display: inline-flex; align-items: center; justify-content: center;
-        width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 8px;
-        background: transparent; color: #65584D; font-size: 16px; line-height: 1; cursor: pointer;
+        width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px;
+        background: transparent; color: #969690; font-size: 16px; line-height: 1; cursor: pointer;
       }
-      ${popoverSelector} .boss-job-helper-ai-close:hover { background: #F2EDE4; color: #1B1917; }
+      ${popoverSelector} .boss-job-helper-ai-close:hover { background: #EFEFED; color: #111110; }
 
       ${popoverSelector} .boss-job-helper-ai-body {
-        display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px;
-        overflow-y: auto; min-height: 0;
+        display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px;
+        overflow-y: auto; min-height: 0; background: #FFFFFF;
       }
 
       ${popoverSelector} .boss-job-helper-ai-strip {
         display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
-        border: 1px solid #E6DFD3; border-radius: 10px; background: #FFFFFF; font-size: 12px;
+        border: 1px solid #EBEBE8; border-radius: 6px; background: #F7F7F5; color: #5C5C58; font-size: 12px;
       }
       ${popoverSelector} .boss-job-helper-ai-strip.is-ok {
-        background: #EAF6EE; border-color: #BFE0CA; color: #1E5A37;
+        background: #F0FDF4; border-color: #DCFCE7; color: #15803D;
       }
       ${popoverSelector} .boss-job-helper-ai-strip.is-warn {
-        background: #FEF3E2; border-color: #F4D7A8; color: #8A4508;
+        background: #FFFBEB; border-color: #FEF3C7; color: #B45309;
       }
       ${popoverSelector} .boss-job-helper-ai-strip.is-danger {
-        background: #FDECEB; border-color: #F2C4C2; color: #A62622;
+        background: #FEF2F2; border-color: #FEE2E2; color: #B91C1C;
       }
       ${popoverSelector} .boss-job-helper-ai-strip.is-muted {
-        background: #F2EDE4; border-color: #E6DFD3; color: #57524A;
+        background: #F7F7F5; border-color: #EBEBE8; color: #5C5C58;
       }
       ${popoverSelector} .boss-job-helper-ai-strip-row {
         display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       }
       ${popoverSelector} .boss-job-helper-ai-strip-text { min-width: 0; overflow-wrap: anywhere; }
       ${popoverSelector} .boss-job-helper-ai-badge {
-        display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
-        font-size: 11px; font-weight: 600; white-space: nowrap;
-        background: #F2EDE4; color: #57524A; border: 1px solid #E6DFD3;
+        display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px;
+        font-size: 11px; font-weight: 500; white-space: nowrap;
+        background: #F7F7F5; color: #5C5C58; border: 0;
       }
       ${popoverSelector} .boss-job-helper-ai-badge.is-warn {
-        background: #FEF3E2; border-color: #F4D7A8; color: #A8550A;
+        background: #FFFBEB; color: #B45309;
       }
       ${popoverSelector} .boss-job-helper-ai-badge.is-accent {
-        background: #FCECE6; border-color: #F3C7B8; color: #C63F1B;
+        padding: 0; background: transparent; color: #111110; font-size: 12.5px; font-weight: 600;
       }
       ${popoverSelector} .boss-job-helper-ai-link-btn {
-        padding: 0; border: 0; background: transparent; color: #C63F1B; font-size: 12px;
-        font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
-        white-space: nowrap;
+        padding: 0; border: 0; background: transparent; color: #111110; font-size: 12px;
+        font-weight: 500; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+        text-decoration-color: #D4D4CE; white-space: nowrap;
       }
-      ${popoverSelector} .boss-job-helper-ai-link-btn:hover { color: #9E2E11; }
+      ${popoverSelector} .boss-job-helper-ai-link-btn:hover { text-decoration-color: #111110; }
       ${popoverSelector} a.boss-job-helper-ai-link-btn { text-decoration: underline; }
 
       ${popoverSelector} .boss-job-helper-ai-candidates {
@@ -666,25 +706,25 @@
       }
       ${popoverSelector} .boss-job-helper-ai-cand-pill {
         display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
-        min-height: 26px; padding: 2px 9px; border: 1px solid #D5CBB9; border-radius: 999px;
-        background: #FFFFFF; color: #1B1917; font-size: 12px; cursor: pointer;
+        min-height: 26px; padding: 2px 9px; border: 1px solid #E7E7E5; border-radius: 6px;
+        background: #FFFFFF; color: #111110; font-size: 12px; cursor: pointer;
         overflow-wrap: anywhere; text-align: left;
       }
       ${popoverSelector} .boss-job-helper-ai-cand-pill:hover {
-        border-color: #C63F1B; color: #C63F1B; background: #FCECE6;
+        border-color: #D4D4CE; background: #EFEFED;
       }
 
       ${popoverSelector} .boss-job-helper-ai-recent-list {
         display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow-y: auto;
-        margin-top: 4px; padding-top: 6px; border-top: 1px dashed #D5CBB9;
+        margin-top: 4px; padding-top: 6px; border-top: 1px solid #F0F0EE;
       }
       ${popoverSelector} .boss-job-helper-ai-recent-item {
         display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
-        padding: 5px 8px; border: 1px solid #E6DFD3; border-radius: 8px;
-        background: #FFFFFF; color: #1B1917; font-size: 12px; text-align: left; cursor: pointer;
+        padding: 5px 8px; border: 1px solid #EBEBE8; border-radius: 6px;
+        background: #FFFFFF; color: #111110; font-size: 12px; text-align: left; cursor: pointer;
       }
-      ${popoverSelector} .boss-job-helper-ai-recent-item:hover { border-color: #C63F1B; background: #FAF7F2; }
-      ${popoverSelector} .boss-job-helper-ai-recent-meta { color: #65584D; font-size: 11px; white-space: nowrap; }
+      ${popoverSelector} .boss-job-helper-ai-recent-item:hover { border-color: #D4D4CE; background: #EFEFED; }
+      ${popoverSelector} .boss-job-helper-ai-recent-meta { color: #969690; font-size: 11px; white-space: nowrap; }
 
       ${popoverSelector} .boss-job-helper-ai-selector-group {
         display: flex; flex-direction: column; gap: 6px;
@@ -693,66 +733,70 @@
         display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
       }
       ${popoverSelector} .boss-job-helper-ai-select-pill {
-        display: inline-flex; align-items: center; gap: 5px; max-width: 196px; min-height: 28px;
-        padding: 3px 10px; border: 1px solid #E6DFD3; border-radius: 999px;
-        background: #FFFFFF; color: #1B1917; font-size: 12px; cursor: pointer;
-        transition: border-color 0.14s ease, background-color 0.14s ease;
+        display: inline-flex; align-items: center; gap: 5px; max-width: 196px; min-height: 26px;
+        padding: 2px 8px; border: 1px solid #E7E7E5; border-radius: 6px;
+        background: #FFFFFF; color: #5C5C58; font-size: 12px; cursor: pointer;
+        transition: border-color 0.13s ease, background-color 0.13s ease, color 0.13s ease;
       }
-      ${popoverSelector} .boss-job-helper-ai-select-pill:hover { border-color: #C63F1B; background: #FAF7F2; }
+      ${popoverSelector} .boss-job-helper-ai-select-pill:hover:enabled {
+        border-color: #D4D4CE; background: #EFEFED; color: #111110;
+      }
+      ${popoverSelector} .boss-job-helper-ai-select-pill:disabled { opacity: 0.48; cursor: not-allowed; }
       ${popoverSelector} .boss-job-helper-ai-select-pill[aria-expanded="true"] {
-        border-color: #C63F1B; background: #FCECE6; color: #C63F1B;
+        border-color: #111110; background: #EFEFED; color: #111110;
       }
       ${popoverSelector} .boss-job-helper-ai-select-label {
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
       ${popoverSelector} .boss-job-helper-ai-menu {
         width: 100%; max-height: 180px; overflow-y: auto; padding: 4px;
-        border: 1px solid #D5CBB9; border-radius: 10px; background: #FFFFFF;
-        box-shadow: 0 4px 14px rgba(27, 25, 23, 0.08);
-        display: flex; flex-direction: column; gap: 2px;
+        border: 1px solid #E7E7E5; border-radius: 8px; background: #FFFFFF;
+        box-shadow: 0 8px 24px rgba(17, 17, 16, 0.09), 0 1px 2px rgba(17, 17, 16, 0.05);
+        display: flex; flex-direction: column; gap: 1px;
       }
       ${popoverSelector} .boss-job-helper-ai-menu-item {
         display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
-        padding: 6px 8px; border: 0; border-radius: 7px; background: transparent;
-        color: #1B1917; font-size: 12px; text-align: left; cursor: pointer;
+        padding: 6px 8px; border: 0; border-radius: 5px; background: transparent;
+        color: #111110; font-size: 12px; text-align: left; cursor: pointer;
       }
-      ${popoverSelector} .boss-job-helper-ai-menu-item:hover { background: #FAF7F2; }
+      ${popoverSelector} .boss-job-helper-ai-menu-item:hover { background: #EFEFED; }
       ${popoverSelector} .boss-job-helper-ai-menu-item[aria-checked="true"] {
-        background: #FCECE6; color: #C63F1B; font-weight: 600;
+        background: #F7F7F5; color: #111110; font-weight: 600;
       }
-      ${popoverSelector} .boss-job-helper-ai-menu-sub { color: #65584D; font-size: 11px; white-space: nowrap; }
-      ${popoverSelector} .boss-job-helper-ai-menu-sep { height: 1px; margin: 3px 4px; background: #E6DFD3; }
+      ${popoverSelector} .boss-job-helper-ai-menu-sub { color: #969690; font-size: 11px; white-space: nowrap; }
+      ${popoverSelector} .boss-job-helper-ai-menu-sep { height: 1px; margin: 3px 4px; background: #F0F0EE; }
 
       ${popoverSelector} .boss-job-helper-ai-actions {
         display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       }
       ${popoverSelector} .boss-job-helper-ai-btn-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
       ${popoverSelector} .boss-job-helper-ai-primary {
-        min-height: 30px; padding: 4px 13px; border: 1px solid #C63F1B; border-radius: 999px;
-        background: #C63F1B; color: #FFFFFF; font-size: 12px; font-weight: 600; cursor: pointer;
-        transition: background-color 0.14s ease, border-color 0.14s ease;
+        min-height: 30px; padding: 0 12px; border: 1px solid #111110; border-radius: 7px;
+        background: #111110; color: #FFFFFF; font-size: 12.5px; font-weight: 500; cursor: pointer;
+        transition: background-color 0.13s ease, border-color 0.13s ease;
       }
-      ${popoverSelector} .boss-job-helper-ai-primary:hover:enabled { background: #B23414; border-color: #B23414; }
-      ${popoverSelector} .boss-job-helper-ai-primary:disabled { opacity: 0.48; cursor: not-allowed; }
+      ${popoverSelector} .boss-job-helper-ai-primary:hover:enabled { background: #2A2A28; border-color: #2A2A28; }
+      ${popoverSelector} .boss-job-helper-ai-primary:disabled { opacity: 0.42; cursor: not-allowed; }
       ${popoverSelector} .boss-job-helper-ai-secondary {
-        min-height: 30px; padding: 4px 11px; border: 1px solid #D5CBB9; border-radius: 999px;
-        background: #FFFFFF; color: #1B1917; font-size: 12px; font-weight: 500; cursor: pointer;
+        min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px;
+        background: transparent; color: #5C5C58; font-size: 12px; font-weight: 500; cursor: pointer;
+        transition: background-color 0.13s ease, color 0.13s ease;
       }
-      ${popoverSelector} .boss-job-helper-ai-secondary:hover:enabled { border-color: #C63F1B; color: #C63F1B; }
-      ${popoverSelector} .boss-job-helper-ai-secondary:disabled { opacity: 0.48; cursor: not-allowed; }
+      ${popoverSelector} .boss-job-helper-ai-secondary:hover:enabled { background: #EFEFED; color: #111110; }
+      ${popoverSelector} .boss-job-helper-ai-secondary:disabled { opacity: 0.42; cursor: not-allowed; }
       ${popoverSelector} .boss-job-helper-ai-stop {
-        min-height: 30px; padding: 4px 11px; border: 1px solid #F2C4C2; border-radius: 999px;
-        background: #FDECEB; color: #C5302B; font-size: 12px; font-weight: 600; cursor: pointer;
+        min-height: 30px; padding: 0 10px; border: 1px solid #FECACA; border-radius: 7px;
+        background: #FEF2F2; color: #B91C1C; font-size: 12px; font-weight: 500; cursor: pointer;
       }
-      ${popoverSelector} .boss-job-helper-ai-stop:hover { background: #F9D8D6; border-color: #C5302B; }
+      ${popoverSelector} .boss-job-helper-ai-stop:hover { background: #FEE2E2; border-color: #B91C1C; }
 
       ${popoverSelector} .boss-job-helper-ai-progress {
-        display: flex; align-items: center; gap: 7px; padding: 7px 10px;
-        border: 1px solid #F3C7B8; border-radius: 9px; background: #FCECE6;
-        color: #9E2E11; font-size: 12px;
+        display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+        border: 1px solid #EBEBE8; border-radius: 6px; background: #F7F7F5;
+        color: #5C5C58; font-size: 12px;
       }
       ${popoverSelector} .boss-job-helper-ai-dot {
-        width: 7px; height: 7px; border-radius: 50%; background: #C63F1B; flex: none;
+        width: 6px; height: 6px; border-radius: 50%; background: #111110; flex: none;
         animation: boss-job-helper-pulse 1.2s ease-in-out infinite;
       }
       @keyframes boss-job-helper-pulse {
@@ -760,61 +804,80 @@
         50% { opacity: 1; transform: scale(1.1); }
       }
 
-      ${popoverSelector} .boss-job-helper-ai-drafts { display: flex; flex-direction: column; gap: 8px; }
+      ${popoverSelector} .boss-job-helper-ai-drafts {
+        display: flex; flex-direction: column; gap: 0; padding-top: 2px;
+      }
       ${popoverSelector} .boss-job-helper-ai-drafts-meta {
         display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
-        font-size: 11px; color: #65584D;
+        padding-bottom: 8px; font-size: 11.5px; color: #969690;
       }
       ${popoverSelector} .boss-job-helper-ai-card {
-        display: flex; flex-direction: column; gap: 7px; padding: 9px 10px;
-        border: 1px solid #E6DFD3; border-radius: 10px; background: #FFFFFF;
+        display: flex; flex-direction: column; gap: 8px; padding: 13px 0;
+        border: 0; border-top: 1px solid #F0F0EE; border-radius: 0; background: transparent;
       }
+      ${popoverSelector} .boss-job-helper-ai-card:last-child { padding-bottom: 2px; }
       ${popoverSelector} .boss-job-helper-ai-card-head {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
       }
+      ${popoverSelector} .boss-job-helper-ai-card-chars {
+        font-size: 11.5px; color: #969690; font-variant-numeric: tabular-nums; white-space: nowrap;
+      }
       ${popoverSelector} .boss-job-helper-ai-card-text {
-        margin: 0; font-size: 13px; line-height: 1.55; color: #1B1917;
+        margin: 0; font-size: 13.5px; line-height: 1.65; color: #111110;
         white-space: pre-wrap; overflow-wrap: anywhere;
       }
+      ${popoverSelector} .boss-job-helper-ai-card-actions {
+        display: flex; align-items: center; gap: 6px; margin-top: 1px;
+      }
       ${popoverSelector} .boss-job-helper-ai-fill-btn {
-        min-height: 26px; padding: 2px 10px; border: 1px solid #F3C7B8; border-radius: 999px;
-        background: #FCECE6; color: #C63F1B; font-size: 12px; font-weight: 600; cursor: pointer;
-        white-space: nowrap;
+        min-height: 26px; padding: 0 10px; border: 1px solid #111110; border-radius: 6px;
+        background: #111110; color: #FFFFFF; font-size: 12px; font-weight: 500; cursor: pointer;
+        white-space: nowrap; transition: background-color 0.13s ease, border-color 0.13s ease;
       }
       ${popoverSelector} .boss-job-helper-ai-fill-btn:hover {
-        background: #C63F1B; border-color: #C63F1B; color: #FFFFFF;
+        background: #2A2A28; border-color: #2A2A28; color: #FFFFFF;
       }
 
       ${popoverSelector} .boss-job-helper-ai-confirm {
-        display: flex; flex-direction: column; gap: 6px; padding: 8px 9px;
-        border: 1px solid #F4D7A8; border-radius: 8px; background: #FEF3E2;
-        color: #8A4508; font-size: 12px;
+        display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
+        border: 1px solid #FEF3C7; border-radius: 6px; background: #FFFBEB;
+        color: #B45309; font-size: 12px;
       }
       ${popoverSelector} .boss-job-helper-ai-confirm-btns { display: flex; flex-wrap: wrap; gap: 6px; }
       ${popoverSelector} .boss-job-helper-ai-confirm-btn {
-        min-height: 26px; padding: 2px 9px; border: 1px solid #D5CBB9; border-radius: 999px;
-        background: #FFFFFF; color: #1B1917; font-size: 12px; font-weight: 500; cursor: pointer;
+        min-height: 24px; padding: 0 9px; border: 1px solid #E7E7E5; border-radius: 5px;
+        background: #FFFFFF; color: #5C5C58; font-size: 12px; font-weight: 500; cursor: pointer;
       }
-      ${popoverSelector} .boss-job-helper-ai-confirm-btn:hover { border-color: #C63F1B; color: #C63F1B; }
+      ${popoverSelector} .boss-job-helper-ai-confirm-btn:hover {
+        border-color: #D4D4CE; background: #EFEFED; color: #111110;
+      }
       ${popoverSelector} .boss-job-helper-ai-confirm-btn.is-primary {
-        background: #C63F1B; border-color: #C63F1B; color: #FFFFFF; font-weight: 600;
+        background: #111110; border-color: #111110; color: #FFFFFF; font-weight: 500;
       }
-      ${popoverSelector} .boss-job-helper-ai-confirm-btn.is-primary:hover { background: #B23414; border-color: #B23414; }
+      ${popoverSelector} .boss-job-helper-ai-confirm-btn.is-primary:hover {
+        background: #2A2A28; border-color: #2A2A28; color: #FFFFFF;
+      }
 
       ${popoverSelector} .boss-job-helper-ai-manual {
-        display: flex; flex-direction: column; gap: 8px; padding: 10px;
-        border: 1px solid #E6DFD3; border-radius: 10px; background: #FFFFFF;
+        display: flex; flex-direction: column; gap: 8px; padding-top: 10px;
+        border-top: 1px solid #F0F0EE; background: transparent;
       }
       ${popoverSelector} .boss-job-helper-ai-manual-hint {
-        margin: 0; font-size: 12px; color: #57524A;
+        margin: 0; font-size: 12px; line-height: 1.55; color: #5C5C58;
       }
       ${popoverSelector} .boss-job-helper-ai-textarea {
-        width: 100%; min-height: 76px; padding: 7px 9px;
-        border: 1px solid #D5CBB9; border-radius: 8px; background: #FAF7F2;
-        color: #1B1917; font-size: 12px; line-height: 1.45; resize: vertical;
+        width: 100%; min-height: 76px; padding: 8px 10px;
+        border: 1px solid #E7E7E5; border-radius: 6px; background: #F7F7F5;
+        color: #111110; font-size: 12.5px; line-height: 1.5; resize: vertical;
       }
       ${popoverSelector} .boss-job-helper-ai-textarea:focus {
-        background: #FFFFFF; border-color: #C63F1B; outline: none;
+        background: #FFFFFF; border-color: #111110; outline: none;
+      }
+
+      ${popoverSelector} .boss-job-helper-ai-foot {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 8px 16px; background: #F7F7F5; border-top: 1px solid #F0F0EE;
+        font-size: 11.5px; color: #969690; flex: none;
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -822,7 +885,9 @@
         ${barSelector} .boss-job-helper-chat-undo,
         ${popoverSelector} .boss-job-helper-ai-mode-btn,
         ${popoverSelector} .boss-job-helper-ai-select-pill,
-        ${popoverSelector} .boss-job-helper-ai-primary { transition: none; }
+        ${popoverSelector} .boss-job-helper-ai-primary,
+        ${popoverSelector} .boss-job-helper-ai-secondary,
+        ${popoverSelector} .boss-job-helper-ai-fill-btn { transition: none; }
         ${popoverSelector} .boss-job-helper-ai-dot { animation: none; }
       }
       @media (pointer: coarse) {
@@ -846,8 +911,8 @@
     aiTriggerBtn = createButton('', 'boss-job-helper-chat-pill boss-job-helper-chat-ai-trigger');
     aiTriggerBtn.setAttribute('aria-haspopup', 'dialog');
     aiTriggerBtn.setAttribute('aria-expanded', 'false');
-    const sparkle = createSvgIcon('M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5Z', 12);
-    aiTriggerBtn.append(sparkle, 'AI 定制');
+    const triggerIcon = createEditorialIcon(13);
+    aiTriggerBtn.append(triggerIcon, '生成开场白');
     aiTriggerBtn.addEventListener('click', event => {
       event.stopPropagation();
       if (!vaultReady || !isChatRoute()) return;
@@ -1836,17 +1901,27 @@
       const card = createElement('div', 'boss-job-helper-ai-card');
       const cardHead = createElement('div', 'boss-job-helper-ai-card-head');
       const label = draft.label || DRAFT_STYLE_LABELS[draft.style] || `版本 ${index + 1}`;
-      cardHead.append(createElement('span', 'boss-job-helper-ai-badge is-accent', label));
+      cardHead.append(
+        createElement('span', 'boss-job-helper-ai-badge is-accent', label),
+        createElement('span', 'boss-job-helper-ai-card-chars', `${draft.text.length} 字`),
+      );
+      card.append(cardHead);
 
+      card.append(createElement('p', 'boss-job-helper-ai-card-text', draft.text));
+
+      const cardActions = createElement('div', 'boss-job-helper-ai-card-actions');
       const fillBtn = createButton('填入输入框', 'boss-job-helper-ai-fill-btn');
       fillBtn.addEventListener('click', event => {
         event.stopPropagation();
         handleDraftFillRequest(index);
       });
-      cardHead.append(fillBtn);
-      card.append(cardHead);
-
-      card.append(createElement('p', 'boss-job-helper-ai-card-text', draft.text));
+      const copyBtn = createButton('复制', 'boss-job-helper-ai-secondary');
+      copyBtn.addEventListener('click', event => {
+        event.stopPropagation();
+        copyDraftText(draft.text, copyBtn);
+      });
+      cardActions.append(fillBtn, copyBtn);
+      card.append(cardActions);
 
       if (state.confirmDraftIndex === index) {
         const confirm = createElement('div', 'boss-job-helper-ai-confirm');
@@ -1927,8 +2002,8 @@
     const header = createElement('div', 'boss-job-helper-ai-head');
     const titleWrap = createElement('div', 'boss-job-helper-ai-title-wrap');
     titleWrap.append(
-      createSvgIcon('M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5Z', 13),
-      createElement('span', 'boss-job-helper-ai-title', 'AI 定制开场白'),
+      createEditorialIcon(13),
+      createElement('span', 'boss-job-helper-ai-title', '定制开场白'),
     );
     const targetText = [state.openedContext.company, state.openedContext.job].filter(Boolean).join(' · ');
     if (targetText) {
@@ -2022,8 +2097,12 @@
       } else {
         const actions = createElement('div', 'boss-job-helper-ai-actions');
         const btnGroup = createElement('div', 'boss-job-helper-ai-btn-group');
-        const runLabel = state.greetings?.drafts?.length ? '重新生成' : '生成定制开场白';
-        const runBtn = createButton(state.running ? '生成中…' : runLabel, 'boss-job-helper-ai-primary');
+        const hasDrafts = Boolean(state.greetings?.drafts?.length);
+        const runLabel = hasDrafts ? '重新生成' : '生成开场白';
+        const runBtn = createButton(
+          state.running ? '生成中…' : runLabel,
+          hasDrafts ? 'boss-job-helper-ai-secondary' : 'boss-job-helper-ai-primary',
+        );
         runBtn.disabled = state.running || state.loadingContext || state.loadingAgents
           || !state.selectedResumeId || !state.agents.length || state.hostOutdated;
         runBtn.addEventListener('click', handleRunGreeting);
@@ -2073,7 +2152,13 @@
       if (draftsNode) body.append(draftsNode);
     }
 
-    popover.replaceChildren(header, body);
+    const footer = createElement('div', 'boss-job-helper-ai-foot');
+    footer.append(createElement('span', '', '仅填入输入框，不会自动发送'));
+    const dashboardBtn = createButton('去看板', 'boss-job-helper-ai-secondary');
+    dashboardBtn.addEventListener('click', handleOpenDashboardForPrompt);
+    footer.append(dashboardBtn);
+
+    popover.replaceChildren(header, body, footer);
   }
 
   function handleCopilotRuntimeMessage(message) {
