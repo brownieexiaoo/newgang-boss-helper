@@ -1051,7 +1051,7 @@ body[data-vault-gate="gated"] #new-job-modal {
   border-radius: 999px;
   background: transparent;
   border: 1px solid transparent;
-  color: #8A8A84;
+  color: #5C5C58;
   font-size: 12px;
   font-weight: 500;
   opacity: 1;
@@ -2187,7 +2187,7 @@ body[data-vault-gate="gated"] #new-job-modal {
   font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.03em;
-  color: #8A8A84;
+  color: #5C5C58;
   transition: color 0.15s ease;
 }
 
