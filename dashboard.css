@@ -1637,6 +1637,20 @@ body[data-vault-gate="gated"] #new-job-modal {
   flex-shrink: 0;
 }
 
+.record-demo {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .record-date {
   font-size: 11px;
   color: var(--ink-3);

@@ -419,14 +419,26 @@
   }
 
   function copyDraftText(text, button) {
-    if (!text || !navigator.clipboard?.writeText) return;
+    if (!text) return;
+    const handleFailure = () => {
+      showBarStatus('复制失败，请手动选中草稿文本复制。', { autoClearMs: 4000 });
+      if (!button?.isConnected) return;
+      button.textContent = '复制失败';
+      setTimeout(() => {
+        if (button.isConnected) button.textContent = '复制';
+      }, 1800);
+    };
+    if (!navigator.clipboard?.writeText) {
+      handleFailure();
+      return;
+    }
     navigator.clipboard.writeText(text).then(() => {
       if (!button?.isConnected) return;
       button.textContent = '已复制';
       setTimeout(() => {
         if (button.isConnected) button.textContent = '复制';
       }, 1400);
-    }, () => {});
+    }, handleFailure);
   }
 
   function sendRuntimeMessage(payload) {

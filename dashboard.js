@@ -2317,6 +2317,14 @@
     stage.textContent = Core.jobStageLabel(record.stage);
     status.append(dot, stage);
 
+    if (record.id.startsWith('demo-')) {
+      const demoTag = document.createElement('span');
+      demoTag.className = 'record-demo';
+      demoTag.textContent = '示例';
+      demoTag.title = '示例档案（点击「清空示例数据」会删除）';
+      status.appendChild(demoTag);
+    }
+
     const verdict = VERDICT_META[record.ai?.match?.verdict];
     if (verdict) {
       const verdictText = document.createElement('span');
@@ -2393,7 +2401,7 @@
     for (const [index, stage] of Core.JOB_STAGES.entries()) {
       if (stage.key !== 'rejected') {
         const dot = document.createElement('span');
-        dot.className = activeStage !== 'rejected' && index <= activeIndex ? 'sp-dot filled' : 'sp-dot';
+        dot.className = activeStage !== 'rejected' && index <= activeIndex ? 'sp-dot is-filled' : 'sp-dot';
         dots.appendChild(dot);
       }
       const btn = document.createElement('button');
@@ -3150,7 +3158,7 @@
     const staleBadge = els.aiSummaryStaleBadge;
     staleBadge.hidden = true;
 
-    if (record && hasAnyActiveTaskForJob(record.id)) {
+    if (record && getActiveCopilotTask(record.id, 'match')) {
       badge.className = 'pill pill-accent';
       badge.textContent = '分析中…';
       return;
@@ -3158,24 +3166,16 @@
 
     const match = record?.ai?.match;
     const verdict = VERDICT_META[match?.verdict];
-    const hasOtherOutput = Boolean(record?.ai?.interview || record?.ai?.greetings);
-    if (verdict) {
-      badge.className = `pill ai-verdict-${verdict.tone}`;
-      badge.textContent = verdict.label;
-    } else if (hasOtherOutput) {
-      badge.className = 'pill pill-info';
-      badge.textContent = '已有分析';
-    } else {
+    if (!verdict) {
       badge.className = 'pill pill-muted is-empty';
       badge.textContent = '未诊断';
+      return;
     }
 
-    const output = verdict
-      ? match
-      : getCopilotOutputForTab(record, state.copilot.activeTab) || record?.ai?.interview || record?.ai?.greetings;
-    if (!output) return;
+    badge.className = `pill ai-verdict-${verdict.tone}`;
+    badge.textContent = verdict.label;
 
-    const stale = getCopilotStaleInfo(record, output, getSelectedResume(), state.copilot.resumes);
+    const stale = getCopilotStaleInfo(record, match, getSelectedResume(), state.copilot.resumes);
     if (stale) {
       staleBadge.textContent = stale.isUpgrade ? '可升级' : '可能过期';
       staleBadge.title = stale.details;
