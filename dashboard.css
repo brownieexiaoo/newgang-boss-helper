@@ -1993,6 +1993,7 @@ body[data-vault-gate="gated"] #new-job-modal {
   background: #FAF8F4;
   overflow-x: auto;
   scrollbar-width: none;
+  scroll-margin-top: 76px;
 }
 
 .detail-tabs-bar::-webkit-scrollbar {
@@ -3170,6 +3171,15 @@ body[data-vault-gate="gated"] #new-job-modal {
   right: 0;
 }
 
+#aiResumePickerWrap .ai-popover-menu {
+  left: 0;
+  right: auto;
+}
+
+#aiCopilotSection {
+  scroll-margin-top: 76px;
+}
+
 .ai-popover-item {
   width: 100%;
   display: flex;
@@ -4033,6 +4043,12 @@ body[data-vault-gate="gated"] #new-job-modal {
 
   .funnel-clear-demo-btn {
     margin-left: auto;
+  }
+
+  .ai-toolbar-controls .ai-popover-menu {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - 32px);
   }
 
   .workspace {

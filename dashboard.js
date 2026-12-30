@@ -224,6 +224,7 @@
     searchQuery: '',
     isDirty: false,
     dirtyFields: new Set(),
+    annotationDraftsByJobId: new Map(),
     newAnnotationColor: 'amber',
     newJobStage: 'saved',
     dirPath: '',
@@ -447,9 +448,10 @@
     if (!tab) return;
     setDetailActiveTab('analysis');
     setCopilotActiveTab(tab);
-    if (els.aiCopilotSection) {
+    const scrollTarget = els.detailTabAnalysisBtn?.closest('.detail-tabs-bar') || els.aiCopilotSection;
+    if (scrollTarget) {
       requestAnimationFrame(() => {
-        els.aiCopilotSection.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        scrollTarget.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       });
     }
   }
@@ -4273,10 +4275,25 @@
     const { preserveDraft = false } = options;
     const recordId = record?.id ?? null;
     if (state.editorRecordId !== recordId) {
+      const prevRecordId = state.editorRecordId;
+      if (prevRecordId) {
+        const prevQuote = els.annQuoteInput.value;
+        const prevNote = els.annNoteInput.value;
+        if (prevQuote.trim() || prevNote.trim()) {
+          state.annotationDraftsByJobId.set(prevRecordId, {
+            quote: prevQuote,
+            note: prevNote,
+            open: !els.addAnnotationForm.hidden,
+          });
+        } else {
+          state.annotationDraftsByJobId.delete(prevRecordId);
+        }
+      }
       state.editorRecordId = recordId;
-      setAnnotationFormOpen(false);
-      els.annQuoteInput.value = '';
-      els.annNoteInput.value = '';
+      const nextDraft = recordId ? state.annotationDraftsByJobId.get(recordId) : null;
+      els.annQuoteInput.value = nextDraft ? nextDraft.quote : '';
+      els.annNoteInput.value = nextDraft ? nextDraft.note : '';
+      setAnnotationFormOpen(Boolean(nextDraft?.open));
     }
 
     if (!record) {
@@ -4513,6 +4530,7 @@
       }, existing.id)
     );
     if (!saved) return;
+    state.annotationDraftsByJobId.delete(saved.id);
     renderRecordsList();
     if (state.selectedId === saved.id) {
       els.annQuoteInput.value = '';
