@@ -1046,21 +1046,21 @@ body[data-vault-gate="gated"] #new-job-modal {
 }
 
 #editor-save-btn {
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 6px;
-  background: #FFFFFF;
-  border: 1px solid #DCDCD6;
-  color: #5C5C58;
-  font-size: 12.5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #8A8A84;
+  font-size: 12px;
   font-weight: 500;
   opacity: 1;
-  transition: background-color 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 #editor-save-btn:hover:not(:disabled) {
-  background: #EFEFED;
-  border-color: #C8C8C0;
+  background: #ECECE8;
+  border-color: transparent;
   color: #111110;
 }
 
@@ -1070,6 +1070,7 @@ body[data-vault-gate="gated"] #new-job-modal {
   border-color: #111110;
   color: #FFFFFF;
   font-weight: 500;
+  box-shadow: 0 1px 2px rgba(17, 17, 16, 0.14);
 }
 
 #editor-save-btn.is-dirty:hover:not(:disabled) {
@@ -2142,31 +2143,56 @@ body[data-vault-gate="gated"] #new-job-modal {
   flex-shrink: 0;
 }
 
-/* Notion-Style Property Block */
+/* Architectural Two-Row Property Surface */
 .prop-block {
-  margin-top: 18px;
-  padding: 13px 16px;
-  border: 1px solid #E5E5E0;
-  border-radius: 8px;
-  background: #F7F7F5;
+  margin-top: 20px;
+  padding: 0;
+  border: 1px solid #E4E4DF;
+  border-radius: 10px;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(17, 17, 16, 0.04), 0 6px 18px -6px rgba(17, 17, 16, 0.05);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0;
+  overflow: hidden;
 }
 
 .prop-row {
   display: flex;
   align-items: center;
-  min-height: 32px;
-  gap: 12px;
+  min-height: 44px;
+  padding: 9px 16px;
+  gap: 14px;
+  background: #FFFFFF;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.prop-row-next {
+  border-top: 1px solid #EFEFED;
+  background: #FAFAF8;
+}
+
+.prop-row-next:hover {
+  background: #F6F6F3;
+}
+
+.prop-row-next:focus-within {
+  background: #FFFFFF;
+  box-shadow: inset 2.5px 0 0 #111110;
 }
 
 .prop-label {
-  width: 64px;
+  width: 60px;
   flex-shrink: 0;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 500;
-  color: #5C5C58;
+  letter-spacing: 0.03em;
+  color: #8A8A84;
+  transition: color 0.15s ease;
+}
+
+.prop-row-next:focus-within .prop-label {
+  color: #111110;
 }
 
 .prop-value {
@@ -2176,62 +2202,79 @@ body[data-vault-gate="gated"] #new-job-modal {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 6px 12px;
 }
 
 .stage-capsule-btn {
-  height: 30px;
-  padding: 0 11px;
+  height: 28px;
+  padding: 0 10px 0 9px;
   margin-left: 0;
-  border: 1px solid #DCDCD6;
-  border-radius: 6px;
-  background: #FFFFFF;
-  box-shadow: 0 1px 2px rgba(17, 17, 16, 0.04);
-  font-size: 13px;
+  border: 0;
+  border-radius: 999px;
+  background: #F4F4F1;
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 16, 0.07);
+  font-size: 12.5px;
   font-weight: 600;
   color: #111110;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: background-color 0.13s ease, border-color 0.13s ease, box-shadow 0.13s ease;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .stage-capsule-btn:hover,
 .stage-capsule-btn[aria-expanded="true"],
 .stage-capsule-btn.is-open {
-  background: #FFFFFF;
-  border-color: #111110;
-  box-shadow: 0 1px 3px rgba(17, 17, 16, 0.07);
+  background: #ECECE8;
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 16, 0.16);
 }
 
 .stage-capsule-btn:focus-visible {
   outline: 2px solid #111110;
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .stage-capsule-btn .stage-capsule-dot {
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
+  box-shadow: 0 0 0 3px rgba(17, 17, 16, 0.07);
+}
+
+.stage-capsule-btn .stage-capsule-dot.tone-ok {
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.16);
+}
+
+.stage-capsule-btn .stage-capsule-dot.tone-warn {
+  box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.16);
+}
+
+.stage-capsule-btn .stage-capsule-dot.tone-info {
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
+}
+
+.stage-capsule-btn .stage-capsule-dot.tone-danger {
+  box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.15);
 }
 
 .stage-progress-dots {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin-left: 2px;
+  gap: 2.5px;
+  margin-left: 1px;
 }
 
 .stage-progress-dots > span,
 .stage-progress-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #D8D8D2;
+  width: 8px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: #DCDCD6;
   display: inline-block;
   flex-shrink: 0;
+  transition: background-color 0.14s ease;
 }
 
 .stage-progress-dots .is-filled,
@@ -2240,12 +2283,12 @@ body[data-vault-gate="gated"] #new-job-modal {
 }
 
 .stage-capsule-caret {
-  font-size: 10px;
-  color: #5C5C58;
-  margin-left: 1px;
+  font-size: 9.5px;
+  color: #787872;
+  margin-left: 0;
   display: inline-flex;
   align-items: center;
-  transition: transform 0.15s ease;
+  transition: transform 0.16s ease, color 0.14s ease;
 }
 
 .stage-capsule-btn[aria-expanded="true"] .stage-capsule-caret,
@@ -2278,11 +2321,11 @@ body[data-vault-gate="gated"] #new-job-modal {
 }
 
 #editor-stages {
-  padding: 2px 0 2px 76px;
+  padding: 2px 16px 12px 90px;
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  background: transparent;
+  background: #FFFFFF;
 }
 
 .stage-selector-compact {
@@ -2299,11 +2342,11 @@ body[data-vault-gate="gated"] #new-job-modal {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 27px;
+  height: 26px;
   padding: 0 10px;
-  border: 1px solid #E2E2DC;
-  border-radius: 5px;
-  background: #FFFFFF;
+  border: 1px solid #EBEBE8;
+  border-radius: 999px;
+  background: #F7F7F5;
   color: #5C5C58;
   font-size: 12px;
   font-weight: 500;
@@ -2313,8 +2356,8 @@ body[data-vault-gate="gated"] #new-job-modal {
 }
 
 .stage-pill-btn:hover:not(.is-active) {
-  background: #EFEFED;
-  border-color: #C8C8C0;
+  background: #ECECE8;
+  border-color: #DCDCD6;
   color: #111110;
 }
 
@@ -2376,35 +2419,37 @@ body[data-vault-gate="gated"] #new-job-modal {
 .prop-value #editor-next-step,
 #editor-next-step {
   flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 10px;
+  min-width: 140px;
+  height: 28px;
+  padding: 0 4px 0 0;
   margin-left: 0;
-  border: 1px solid #E2E2DC;
-  border-radius: 6px;
-  background: #FFFFFF;
-  font-size: 13px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 450;
   color: #111110;
-  transition: background-color 0.13s ease, border-color 0.13s ease, box-shadow 0.13s ease;
+  transition: color 0.13s ease;
 }
 
 .next-step-inline-input::placeholder,
 #editor-next-step::placeholder {
-  color: #8A8A84;
+  color: #9A9A94;
+  font-weight: 400;
 }
 
 .next-step-inline-input:hover,
 #editor-next-step:hover {
-  background: #FFFFFF;
-  border-color: #C8C8C0;
+  background: transparent;
+  border-color: transparent;
 }
 
 .next-step-inline-input:focus,
 #editor-next-step:focus {
   outline: none;
-  background: #FFFFFF;
-  border-color: #111110;
-  box-shadow: 0 0 0 2px rgba(17, 17, 16, 0.08);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .save-action-wrap {
@@ -4455,7 +4500,7 @@ body[data-vault-gate="gated"] #new-job-modal {
   }
 
   #editor-stages {
-    padding-left: 0;
+    padding: 2px 16px 12px 16px;
   }
 
   .detail-tabs-bar {
