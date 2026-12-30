@@ -156,31 +156,39 @@
     sheet.replaceSync(`
       ${ENTRY_SELECTOR} {
         display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; vertical-align: middle;
-        margin-inline-start: 12px; color: #111110; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        margin-inline-start: 12px; color: #1F1F23;
+        font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
       ${ENTRY_SELECTOR}.is-fixed {
         position: fixed; z-index: 1000; inset: auto 24px 28px auto; max-width: min(320px, calc(100vw - 40px));
-        justify-content: end; margin: 0;
+        justify-content: end; margin: 0; padding: 6px;
+        border: 1px solid rgba(23, 23, 23, 0.08); border-radius: 14px;
+        background: #FFFFFF;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
       }
       ${ENTRY_SELECTOR} button {
         display: inline-flex; align-items: center; gap: 6px;
-        min-height: 30px; padding: 4px 12px; margin: 0;
-        border: 1px solid #111110; border-radius: 6px;
-        background: #111110; color: #FFFFFF; font: inherit; font-weight: 600;
+        min-height: 32px; padding: 0 14px; margin: 0;
+        border: 1px solid #0066B3; border-radius: 999px;
+        background: #0066B3; color: #FFFFFF; font: inherit; font-weight: 600; letter-spacing: -0.01em;
         box-shadow: none; cursor: pointer;
-        transition: background-color 0.14s ease, border-color 0.14s ease;
+        transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
       }
       ${ENTRY_SELECTOR} button::before {
-        content: ''; width: 6px; height: 6px; border-radius: 50%; background: #FFFFFF; flex: none;
+        content: ''; width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.92); flex: none;
       }
-      ${ENTRY_SELECTOR} button:hover { background: #2A2A28; border-color: #2A2A28; color: #FFFFFF; }
-      ${ENTRY_SELECTOR} button:active { background: #111110; border-color: #111110; }
-      ${ENTRY_SELECTOR} button:focus-visible { outline: 2px solid #111110; outline-offset: 2px; }
+      ${ENTRY_SELECTOR} button:hover { background: #005699; border-color: #005699; color: #FFFFFF; }
+      ${ENTRY_SELECTOR} button:active { background: #004880; border-color: #004880; transform: scale(0.985); }
+      ${ENTRY_SELECTOR} button:focus-visible { outline: 2px solid #009BFF; outline-offset: 2px; }
       ${ENTRY_SELECTOR} [role="status"] {
-        max-width: 32ch; padding: 4px 8px; border: 1px solid #EBEBE8; border-radius: 6px;
-        background: #F7F7F5; color: #111110; overflow-wrap: anywhere;
+        max-width: 32ch; padding: 5px 10px; border: 1px solid rgba(23, 23, 23, 0.08); border-radius: 10px;
+        background: #FFFFFF; color: #1F1F23; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere;
       }
-      ${ENTRY_SELECTOR} [role="status"]:empty { position: absolute; width: 0; height: 0; padding: 0; border: 0; }
+      ${ENTRY_SELECTOR}.is-fixed [role="status"] {
+        background: #F5F5F7; border-color: rgba(23, 23, 23, 0.08);
+      }
+      ${ENTRY_SELECTOR} [role="status"]:empty { position: absolute; width: 0; height: 0; padding: 0; border: 0; overflow: hidden; }
     `);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     const wrapper = createElement('span', 'boss-job-helper-resume-entry');

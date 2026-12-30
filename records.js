@@ -56,15 +56,15 @@
     repairing: '正在自动修正格式',
   };
   const STAGE_COLORS = {
-    saved: '#5C5C58',
-    chatted: '#1D4ED8',
-    contacted: '#1D4ED8',
-    applied: '#4F46E5',
-    test: '#B45309',
-    interview: '#B45309',
-    offer: '#15803D',
-    rejected: '#969690',
-    closed: '#969690',
+    saved: '#5C5C62',
+    chatted: '#0077CC',
+    contacted: '#0077CC',
+    applied: '#7C4DFF',
+    test: '#A16207',
+    interview: '#D95B00',
+    offer: '#3F7D20',
+    rejected: '#C42B6E',
+    closed: '#C42B6E',
   };
   const ACTIVE_STAGE_COUNT = 6;
 
@@ -82,57 +82,66 @@
       box-sizing: border-box !important;
     }
     .boss-job-helper-record-bar, .boss-job-helper-record-popover, .boss-job-helper-history-badge {
-      --record-white: #FFFFFF; --record-paper: #F7F7F5; --record-hover: #EFEFED;
-      --record-rule: #E7E7E5; --record-hairline: #EBEBE8; --record-strong: #D4D4CE;
-      --record-ink: #111110; --record-accent: #111110; --record-muted: #5C5C58; --record-subtle: #969690;
+      --record-white: #FFFFFF; --record-paper: #FAFAFA; --record-hover: #F5F5F7; --record-active: #F2F2F5;
+      --record-rule: rgba(23, 23, 23, 0.08); --record-hairline: #F0F0F3; --record-strong: rgba(23, 23, 23, 0.14);
+      --record-ink: #1F1F23; --record-accent: #009BFF; --record-accent-hover: #008AE8;
+      --record-cta: #0066B3; --record-cta-hover: #005699;
+      --record-ice: #E6F4FF; --record-ice-ink: #0077CC; --record-ice-border: #BFE3FF;
+      --record-muted: #5C5C62; --record-subtle: #6E6E73;
+      --record-lav-bg: #E8DFFF; --record-lav-fg: #7C4DFF; --record-lav-ink: #5A2ED6;
+      --record-sage-bg: #E2F2B8; --record-sage-fg: #3F7D20; --record-sage-ink: #2E6114;
+      --record-peach-bg: #FFE4CC; --record-peach-fg: #D95B00; --record-peach-ink: #A34100;
+      --record-rose-bg: #FCE0EE; --record-rose-fg: #C42B6E; --record-rose-ink: #9E1D56;
+      --record-rose-surface: #FFF6FA; --record-rose-border: rgba(196, 43, 110, 0.18);
+      --record-shadow-float: 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
       color: var(--record-ink);
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-      font-size: 13px; line-height: 1.45;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      font-size: 13px; line-height: 1.5;
       box-sizing: border-box; text-align: left;
+      -webkit-font-smoothing: antialiased;
     }
     .boss-job-helper-record-bar *, .boss-job-helper-record-bar *::before, .boss-job-helper-record-bar *::after {
       box-sizing: border-box;
     }
     .boss-job-helper-record-bar {
       margin: 0; width: 100%; background: var(--record-white);
-      border: 1px solid var(--record-rule); border-radius: 8px;
-      min-width: 0; box-shadow: 0 1px 2px rgba(17, 17, 16, 0.04);
+      border: 1px solid var(--record-rule); border-radius: 14px;
+      min-width: 0; box-shadow: none;
     }
     .boss-job-helper-record-row, .boss-job-helper-record-actions, .boss-job-helper-record-pills {
       display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
     }
     .boss-job-helper-record-row {
       display: flex; align-items: center; justify-content: space-between;
-      flex-wrap: wrap; gap: 6px 10px; padding: 7px 12px; width: 100%;
+      flex-wrap: wrap; gap: 8px 12px; padding: 9px 14px; width: 100%;
     }
     .boss-job-helper-record-head-left, .boss-job-helper-record-head-actions {
-      display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
     }
     .boss-job-helper-record-head-left { flex: 1 1 auto; }
     .boss-job-helper-record-head-actions { flex: 0 1 auto; justify-content: flex-end; margin-inline-start: auto; }
     .boss-job-helper-record-brand {
       display: inline-flex; align-items: center; gap: 6px;
-      font-size: 12.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--record-ink); white-space: nowrap;
+      padding-right: 10px; border-right: 1px solid var(--record-hairline);
+      font-size: 13px; font-weight: 700; letter-spacing: -0.02em; color: var(--record-ink); white-space: nowrap;
     }
-    .boss-job-helper-record-brand::before {
-      content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--record-ink); flex: none;
-    }
-    .boss-job-helper-record-pills { gap: 4px; flex-wrap: nowrap; }
+    .boss-job-helper-record-brand svg { flex: none; display: block; }
+    .boss-job-helper-record-pills { gap: 5px; flex-wrap: nowrap; }
     .boss-job-helper-record-pills:not(:has(> :not([hidden]))) { display: none; }
     .boss-job-helper-record-divider { width: 1px; height: 14px; background: var(--record-hairline); flex: none; margin: 0 2px; }
     .boss-job-helper-record-bar :is(button, input, textarea), .boss-job-helper-record-popover :is(button, input:not([type=radio])),
-    .boss-job-helper-history-badge { border: 1px solid var(--record-rule); border-radius: 6px; font: inherit;
+    .boss-job-helper-history-badge { border: 1px solid var(--record-rule); border-radius: 10px; font: inherit;
       font-size: 12.5px; line-height: 1.4; color: var(--record-ink); background: var(--record-white); margin: 0; }
     .boss-job-helper-record-bar button, .boss-job-helper-record-popover button, .boss-job-helper-history-badge {
-      min-height: 26px; padding: 2px 9px; cursor: pointer; }
+      min-height: 28px; padding: 3px 11px; border-radius: 999px; cursor: pointer; }
     .boss-job-helper-record-head-actions > button {
-      display: inline-flex; align-items: center; gap: 4px; height: 26px; min-height: 26px;
+      display: inline-flex; align-items: center; gap: 5px; height: 28px; min-height: 28px;
     }
-    .boss-job-helper-record-head-actions > button svg { flex: none; opacity: 0.72; }
+    .boss-job-helper-record-head-actions > button svg { flex: none; opacity: 0.78; }
     .boss-job-helper-record-head-actions > .boss-job-helper-record-toggle,
     .boss-job-helper-record-head-actions > .boss-job-helper-record-dashboard {
       border-color: transparent; background: transparent; color: var(--record-muted);
-      font-size: 12px; font-weight: 500; padding: 0 7px; border-radius: 6px;
+      font-size: 12.5px; font-weight: 500; padding: 0 10px; border-radius: 999px;
       transition: background-color 0.14s ease, color 0.14s ease;
     }
     .boss-job-helper-record-head-actions > .boss-job-helper-record-toggle:enabled:hover,
@@ -140,69 +149,66 @@
       border-color: transparent; background: var(--record-hover); color: var(--record-ink);
     }
     .boss-job-helper-record-head-actions > .boss-job-helper-record-toggle[aria-expanded="true"] {
-      background: var(--record-hover); color: var(--record-ink);
+      background: var(--record-active); color: var(--record-ink); font-weight: 600;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai {
-      display: inline-flex; align-items: center; gap: 5px;
-      height: 26px; min-height: 26px; padding: 0 10px;
-      border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1;
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 28px; min-height: 28px; padding: 0 12px;
+      border-radius: 999px; font-size: 12.5px; font-weight: 600; line-height: 1;
       white-space: nowrap; font-variant-numeric: tabular-nums;
       box-shadow: none;
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai svg { opacity: 1; flex: none; }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle {
-      background: #111110; border-color: #111110; color: #FFFFFF;
+      background: var(--record-lav-bg); border-color: rgba(124, 77, 255, 0.22); color: var(--record-lav-fg);
       box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle:enabled:hover {
-      background: #2A2A28; border-color: #2A2A28; color: #FFFFFF;
+      background: #DDD0FF; border-color: rgba(124, 77, 255, 0.34); color: var(--record-lav-ink);
       box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle[aria-expanded="true"] {
-      background: #EFEFED; border-color: #D4D4CE; color: #111110;
+      background: var(--record-white); border-color: var(--record-lav-fg); color: var(--record-lav-fg);
       box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle[aria-expanded="true"]:enabled:hover {
-      background: #E7E7E4; border-color: #C4C4BC; color: #111110;
+      background: var(--record-lav-bg); border-color: var(--record-lav-fg); color: var(--record-lav-ink);
       box-shadow: none;
     }
-    .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-idle[aria-expanded="true"] svg {
-      opacity: 0.72;
-    }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-running {
-      background: #F7F7F5; border-color: #E7E7E5; color: #111110;
+      background: var(--record-lav-bg); border-color: rgba(124, 77, 255, 0.26); color: var(--record-lav-fg);
       box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-running:enabled:hover {
-      background: #EFEFED; border-color: #D4D4CE;
+      background: #DDD0FF; border-color: rgba(124, 77, 255, 0.36); color: var(--record-lav-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-strong {
-      background: #F0FDF4; border-color: #BBF7D0; color: #15803D; box-shadow: none;
+      background: var(--record-sage-bg); border-color: rgba(63, 125, 32, 0.22); color: var(--record-sage-fg); box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-strong:enabled:hover {
-      background: #DCFCE7; border-color: #86EFAC;
+      background: #D6EC9F; border-color: rgba(63, 125, 32, 0.34); color: var(--record-sage-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-stretch {
-      background: #FFFBEB; border-color: #FDE68A; color: #B45309; box-shadow: none;
+      background: var(--record-peach-bg); border-color: rgba(217, 91, 0, 0.22); color: var(--record-peach-ink); box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-stretch:enabled:hover {
-      background: #FEF3C7; border-color: #FCD34D;
+      background: #FFD7B3; border-color: rgba(217, 91, 0, 0.34); color: var(--record-peach-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-caution {
-      background: #FEF2F2; border-color: #FECACA; color: #B91C1C; box-shadow: none;
+      background: var(--record-rose-bg); border-color: rgba(196, 43, 110, 0.22); color: var(--record-rose-fg); box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-caution:enabled:hover {
-      background: #FEE2E2; border-color: #FCA5A5;
+      background: #F9CEE3; border-color: rgba(196, 43, 110, 0.34); color: var(--record-rose-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-jdonly {
-      background: #F7F7F5; border-color: #E7E7E5; color: #5C5C58; box-shadow: none;
+      background: var(--record-ice); border-color: var(--record-ice-border); color: var(--record-ice-ink); box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-jdonly:enabled:hover {
-      background: #EFEFED; border-color: #D4D4CE; color: #111110;
+      background: #D9EFFF; border-color: #9DD5FF; color: var(--record-ice-ink);
     }
     .boss-job-helper-ai-pulse {
-      width: 6px; height: 6px; border-radius: 50%; background: #111110; flex: none;
+      width: 6px; height: 6px; border-radius: 50%; background: var(--record-lav-fg); flex: none;
       animation: bossJobHelperAiPulse 1.2s ease-in-out infinite;
     }
     .boss-job-helper-ai-btn-stale {
@@ -215,15 +221,16 @@
     .boss-job-helper-history-badge:hover { border-color: var(--record-strong); text-decoration: none; }
     .boss-job-helper-record-bar :is(button, input, textarea):focus-visible,
     .boss-job-helper-record-popover :is(button, input):focus-visible, .boss-job-helper-history-badge:focus-visible {
-      outline: 2px solid var(--record-ink); outline-offset: 2px; }
-    .boss-job-helper-record-bar :disabled, .boss-job-helper-record-popover :disabled { opacity: .55; cursor: default; }
+      outline: 2px solid var(--record-accent); outline-offset: 2px; }
+    .boss-job-helper-record-bar :disabled, .boss-job-helper-record-popover :disabled { opacity: .52; cursor: default; }
     .boss-job-helper-stage-capsule {
       display: inline-flex; align-items: center; max-width: 100%; min-width: 0;
       border-radius: 999px; border: 0 solid transparent; background: transparent; padding: 0;
-      transition: background-color 180ms ease, border-color 180ms ease, padding 180ms ease;
+      transition: background-color 180ms ease, border-color 180ms ease, padding 180ms ease, box-shadow 180ms ease;
     }
     .boss-job-helper-stage-capsule.is-expanded {
-      background: #F4F4F2; border: 1px solid var(--record-rule); border-radius: 999px; padding: 2px 4px;
+      background: var(--record-white); border: 1px solid var(--record-strong); border-radius: 999px; padding: 3px 5px;
+      box-shadow: var(--record-shadow-float);
     }
     .boss-job-helper-stage-trigger-wrap {
       display: grid; grid-template-columns: 1fr; opacity: 1;
@@ -240,53 +247,53 @@
       padding: 0; margin: 0;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-trigger {
-      display: inline-flex; align-items: center; gap: 6px;
-      height: 26px; min-height: 26px; padding: 0 9px; border-radius: 999px;
-      font-size: 12px; line-height: 1; white-space: nowrap;
-      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+      display: inline-flex; align-items: center; gap: 7px;
+      height: 28px; min-height: 28px; padding: 0 11px; border-radius: 999px;
+      font-size: 12.5px; line-height: 1; white-space: nowrap;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-untracked {
-      border: 1px dashed #D4D4CE; background: #FFFFFF; color: var(--record-muted); font-weight: 500;
+      border: 1px dashed var(--record-strong); background: var(--record-white); color: var(--record-muted); font-weight: 500;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-untracked:enabled:hover {
-      border-color: var(--record-ink); background: var(--record-paper); color: var(--record-ink);
+      border-color: var(--record-ice-border); background: var(--record-ice); color: var(--record-ice-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-tracked {
-      border: 1px solid var(--record-rule); background: #FFFFFF; color: var(--record-ink);
-      box-shadow: 0 1px 2px rgba(17, 17, 16, 0.04);
+      border: 1px solid var(--record-ice-border); background: var(--record-ice); color: var(--record-ice-ink);
+      box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-trigger.is-tracked:enabled:hover {
-      border-color: var(--record-strong); background: #FBFBFA; box-shadow: 0 1px 2px rgba(17, 17, 16, 0.07);
+      border-color: #9DD5FF; background: #D9EFFF; color: var(--record-ice-ink); box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-trigger:focus-visible {
-      outline: 2px solid var(--record-ink); outline-offset: -2px;
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
     }
     .boss-job-helper-kbd {
       display: inline-flex; align-items: center; justify-content: center;
-      min-width: 16px; height: 16px; padding: 0 4px; border-radius: 4px;
-      border: 1px solid var(--record-rule); background: var(--record-paper); color: var(--record-subtle);
+      min-width: 16px; height: 16px; padding: 0 4px; border-radius: 5px;
+      border: 1px solid var(--record-rule); background: var(--record-hover); color: var(--record-muted);
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 10px; font-weight: 600; line-height: 1; flex: none;
     }
     .boss-job-helper-stage-dot {
-      width: 6px; height: 6px; border-radius: 50%; flex: none;
-      background: var(--stage-color, #5C5C58);
+      width: 7px; height: 7px; border-radius: 50%; flex: none;
+      background: var(--stage-color, #5C5C62);
     }
     .boss-job-helper-stage-current {
-      font-size: 12px; font-weight: 600; color: var(--record-ink); line-height: 1;
+      font-size: 12.5px; font-weight: 600; color: var(--record-ice-ink); line-height: 1;
     }
     .boss-job-helper-stage-dots {
-      display: inline-flex; align-items: center; gap: 2.5px; margin-left: 1px; flex: none;
+      display: inline-flex; align-items: center; gap: 3px; margin-left: 1px; flex: none;
     }
     .boss-job-helper-stage-pip {
-      width: 4px; height: 4px; border-radius: 50%; background: #E2E2DD; flex: none;
+      width: 4.5px; height: 4.5px; border-radius: 50%; background: rgba(0, 119, 204, 0.22); flex: none;
       transition: background-color 0.14s ease, opacity 0.14s ease;
     }
     .boss-job-helper-stage-pip.is-filled {
-      background: var(--stage-color, #5C5C58);
+      background: var(--stage-color, #0077CC);
     }
     .boss-job-helper-stage-dots.is-closed .boss-job-helper-stage-pip {
-      width: 4px; height: 2px; border-radius: 1px; background: #C8C8C2; opacity: 0.72;
+      width: 4px; height: 2px; border-radius: 1px; background: rgba(196, 43, 110, 0.42); opacity: 0.85;
     }
     .boss-job-helper-stage-expand {
       display: grid; grid-template-columns: 0fr; opacity: 0; pointer-events: none;
@@ -297,52 +304,52 @@
       grid-template-columns: 1fr; opacity: 1; pointer-events: auto;
     }
     .boss-job-helper-stage-expand-inner {
-      min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 2px;
+      min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 3px;
     }
     .boss-job-helper-stage-options {
-      display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%;
+      display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%;
       overflow-x: auto; scrollbar-width: none;
     }
     .boss-job-helper-stage-options::-webkit-scrollbar { display: none; }
     .boss-job-helper-record-bar .boss-job-helper-stage-opt {
-      display: inline-flex; align-items: center; gap: 3px;
-      flex: none; min-height: 22px; height: 22px; padding: 0 7px;
+      display: inline-flex; align-items: center; gap: 4px;
+      flex: none; min-height: 24px; height: 24px; padding: 0 9px;
       border: 0; border-radius: 999px; background: transparent;
-      color: var(--record-muted); font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap;
-      transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+      color: var(--record-muted); font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
+      transition: background-color 0.12s ease, color 0.12s ease;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-opt:enabled:hover {
-      border-color: transparent; background: rgba(255, 255, 255, 0.72); color: var(--record-ink);
+      border-color: transparent; background: var(--record-hover); color: var(--record-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"] {
-      background: var(--record-white); color: var(--record-ink); font-weight: 700;
-      box-shadow: 0 1px 2px rgba(17, 17, 16, 0.08);
+      background: var(--record-ice); color: var(--record-ice-ink); font-weight: 600;
+      box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"]:enabled:hover {
-      background: var(--record-white); color: var(--record-ink);
+      background: #D9EFFF; color: var(--record-ice-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-opt:focus-visible {
-      outline: 2px solid var(--record-ink); outline-offset: -2px;
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
     }
     .boss-job-helper-stage-key {
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 10px; font-weight: 500; line-height: 1; color: var(--record-subtle); opacity: 0.88;
+      font-size: 10px; font-weight: 600; line-height: 1; color: var(--record-subtle); opacity: 0.88;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-opt[aria-checked="true"] .boss-job-helper-stage-key {
-      color: var(--record-muted); opacity: 1;
+      color: var(--record-ice-ink); opacity: 0.82;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-close {
       display: inline-flex; align-items: center; justify-content: center; flex: none;
-      width: 20px; height: 20px; min-height: 20px; padding: 0; margin-left: 2px;
-      border: 0; border-radius: 999px; background: transparent; color: var(--record-subtle);
+      width: 22px; height: 22px; min-height: 22px; padding: 0; margin-left: 2px;
+      border: 0; border-radius: 999px; background: var(--record-hover); color: var(--record-muted);
       font-size: 13px; line-height: 1;
       transition: background-color 0.12s ease, color 0.12s ease;
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-close:enabled:hover {
-      border-color: transparent; background: rgba(17, 17, 16, 0.07); color: var(--record-ink);
+      border-color: transparent; background: var(--record-active); color: var(--record-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-stage-close:focus-visible {
-      outline: 2px solid var(--record-ink); outline-offset: -2px;
+      outline: 2px solid var(--record-accent); outline-offset: -2px;
     }
     .boss-job-helper-stage-options[aria-disabled="true"] button { cursor: default; }
     @media (prefers-reduced-motion: reduce) {
@@ -352,50 +359,50 @@
       .boss-job-helper-stage-expand { transition: none; }
     }
     .boss-job-helper-record-bar .boss-job-helper-record-primary, .boss-job-helper-record-popover .boss-job-helper-record-primary {
-      background: #111110; border-color: #111110; color: #FFFFFF; font-weight: 600; }
+      background: var(--record-cta); border-color: var(--record-cta); color: #FFFFFF; font-weight: 600; border-radius: 999px; }
     .boss-job-helper-record-bar .boss-job-helper-record-primary:enabled:hover,
     .boss-job-helper-record-popover .boss-job-helper-record-primary:enabled:hover {
-      background: #2A2A28; border-color: #2A2A28; color: #FFFFFF; }
+      background: var(--record-cta-hover); border-color: var(--record-cta-hover); color: #FFFFFF; }
     .boss-job-helper-record-bar .boss-job-helper-record-actions button:not(.boss-job-helper-record-primary):not(.boss-job-helper-record-delete):enabled:hover,
     .boss-job-helper-record-popover button:not(.boss-job-helper-record-primary):enabled:hover {
       background: var(--record-hover); border-color: var(--record-strong); color: var(--record-ink); }
-    .boss-job-helper-record-bar .boss-job-helper-record-delete { color: #B91C1C; }
+    .boss-job-helper-record-bar .boss-job-helper-record-delete { color: var(--record-rose-fg); border-color: transparent; background: transparent; }
     .boss-job-helper-record-bar .boss-job-helper-record-delete:enabled:hover {
-      background: #FEF2F2; border-color: #FECACA; color: #B91C1C; }
+      background: var(--record-rose-bg); border-color: rgba(196, 43, 110, 0.22); color: var(--record-rose-ink); }
     .boss-job-helper-record-pill {
-      border: 0; border-radius: 5px; padding: 1px 6px;
-      background: var(--record-paper); color: var(--record-muted); font-size: 11px; font-weight: 500; white-space: nowrap;
+      border: 0; border-radius: 999px; padding: 2px 8px;
+      background: var(--record-hover); color: var(--record-muted); font-size: 11.5px; font-weight: 500; white-space: nowrap;
     }
     .boss-job-helper-record-drawer {
-      display: grid; gap: 12px; border-top: 1px solid var(--record-hairline); padding: 14px 16px;
-      background: #FBFBFA; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;
+      display: grid; gap: 12px; border-top: 1px solid var(--record-hairline); padding: 16px 18px;
+      background: var(--record-paper); border-bottom-left-radius: 14px; border-bottom-right-radius: 14px;
     }
     .boss-job-helper-ai-drawer {
-      display: flex; flex-direction: column; gap: 10px;
+      display: flex; flex-direction: column; gap: 12px;
       border-top: 1px solid var(--record-hairline);
-      padding: 12px 14px 14px;
+      padding: 14px 16px 16px;
       background: var(--record-paper);
-      border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;
+      border-bottom-left-radius: 14px; border-bottom-right-radius: 14px;
     }
     .boss-job-helper-ai-controls {
       display: flex; align-items: center; justify-content: space-between;
       gap: 6px 10px; flex-wrap: wrap;
     }
     .boss-job-helper-ai-pickers {
-      display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0;
+      display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0;
     }
     .boss-job-helper-ai-actions {
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
       margin-inline-start: auto;
     }
     .boss-job-helper-ai-sep {
-      width: 1px; height: 12px; background: var(--record-rule); flex: none; margin: 0 2px;
+      width: 1px; height: 12px; background: var(--record-hairline); flex: none; margin: 0 2px;
     }
     .boss-job-helper-ai-picker-wrap { position: relative; display: inline-flex; align-items: center; }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn {
       display: inline-flex; align-items: center; gap: 5px;
-      max-width: 210px; height: 26px; min-height: 26px; padding: 0 7px;
-      border-radius: 6px; border: 1px solid transparent;
+      max-width: 210px; height: 28px; min-height: 28px; padding: 0 10px;
+      border-radius: 999px; border: 1px solid transparent;
       background: transparent; color: var(--record-ink);
       font-size: 12px; line-height: 1;
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
@@ -405,38 +412,41 @@
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn[aria-expanded="true"],
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn[aria-expanded="true"]:enabled:hover {
-      background: var(--record-hover); border-color: var(--record-strong); box-shadow: none;
+      background: var(--record-ice); border-color: var(--record-ice-border); color: var(--record-ice-ink); box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-empty {
       border: 1px dashed var(--record-strong); color: var(--record-muted);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-empty:enabled:hover {
-      background: var(--record-hover); border-color: #B4B4AC; color: var(--record-ink);
+      background: var(--record-hover); border-color: rgba(23, 23, 23, 0.24); color: var(--record-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-warn {
-      background: #FFFBEB; border-color: transparent; color: #B45309;
+      background: var(--record-peach-bg); border-color: transparent; color: var(--record-peach-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-warn:enabled:hover {
-      background: #FEF3C7; border-color: transparent;
+      background: #FFD7B3; border-color: transparent; color: var(--record-peach-ink);
     }
-    .boss-job-helper-ai-picker-label { font-size: 11.5px; font-weight: 500; color: var(--record-subtle); flex: none; }
-    .boss-job-helper-ai-picker-btn.is-warn .boss-job-helper-ai-picker-label { color: #B45309; opacity: 0.85; }
+    .boss-job-helper-ai-picker-label { font-size: 11.5px; font-weight: 500; color: var(--record-muted); flex: none; }
+    .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn[aria-expanded="true"] .boss-job-helper-ai-picker-label {
+      color: var(--record-ice-ink); opacity: 0.85;
+    }
+    .boss-job-helper-ai-picker-btn.is-warn .boss-job-helper-ai-picker-label { color: var(--record-peach-ink); opacity: 0.9; }
     .boss-job-helper-ai-picker-value {
-      min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;
+      min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600;
     }
-    .boss-job-helper-ai-picker-chevron { flex: none; font-size: 10px; opacity: 0.65; }
+    .boss-job-helper-ai-picker-chevron { flex: none; font-size: 10px; opacity: 0.7; }
     .boss-job-helper-ai-menu {
-      position: absolute; top: calc(100% + 5px); left: 0; z-index: 2147483640;
-      width: 268px; max-width: min(310px, calc(100vw - 32px)); max-height: 264px;
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 2147483640;
+      width: 272px; max-width: min(310px, calc(100vw - 32px)); max-height: 268px;
       overflow-y: auto; overscroll-behavior: contain;
-      padding: 4px; background: var(--record-white);
-      border: 1px solid var(--record-rule); border-radius: 8px;
-      box-shadow: 0 8px 24px rgba(17, 17, 16, 0.09), 0 1px 2px rgba(17, 17, 16, 0.05);
+      padding: 6px; background: var(--record-white);
+      border: 1px solid var(--record-rule); border-radius: 14px;
+      box-shadow: var(--record-shadow-float);
       display: flex; flex-direction: column; gap: 2px;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-menu-item {
       width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      min-height: 28px; padding: 5px 8px; border: 0; border-radius: 6px;
+      min-height: 30px; padding: 6px 10px; border: 0; border-radius: 10px;
       background: transparent; color: var(--record-ink); text-align: left;
       font-size: 12.5px; line-height: 1.35;
     }
@@ -444,10 +454,14 @@
       background: var(--record-hover); border-color: transparent;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-menu-item.is-selected {
-      background: var(--record-paper);
+      background: var(--record-ice); color: var(--record-ice-ink);
+    }
+    .boss-job-helper-record-bar .boss-job-helper-ai-menu-item.is-selected .boss-job-helper-ai-menu-title,
+    .boss-job-helper-record-bar .boss-job-helper-ai-menu-item.is-selected .boss-job-helper-ai-menu-check {
+      color: var(--record-ice-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-menu-item.is-action {
-      font-weight: 600; color: var(--record-ink); font-size: 12px;
+      font-weight: 600; color: var(--record-ice-ink); font-size: 12px;
     }
     .boss-job-helper-ai-menu-main {
       min-width: 0; display: flex; flex-direction: column; gap: 1px;
@@ -457,20 +471,20 @@
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .boss-job-helper-ai-menu-sub {
-      font-size: 11px; color: var(--record-subtle); font-variant-numeric: tabular-nums;
+      font-size: 11px; color: var(--record-muted); font-variant-numeric: tabular-nums;
     }
-    .boss-job-helper-ai-menu-check { flex: none; font-size: 12px; font-weight: 700; color: var(--record-ink); }
-    .boss-job-helper-ai-menu-divider { height: 1px; background: var(--record-hairline); margin: 4px; }
-    .boss-job-helper-ai-menu-empty { padding: 7px 8px; font-size: 12px; line-height: 1.5; color: var(--record-muted); }
+    .boss-job-helper-ai-menu-check { flex: none; font-size: 12px; font-weight: 700; color: var(--record-ice-ink); }
+    .boss-job-helper-ai-menu-divider { height: 1px; background: var(--record-hairline); margin: 4px 6px; }
+    .boss-job-helper-ai-menu-empty { padding: 8px 10px; font-size: 12px; line-height: 1.5; color: var(--record-muted); }
     .boss-job-helper-ai-menu-notice {
-      padding: 6px 8px; margin-bottom: 4px; border-radius: 6px;
-      background: #FFFBEB; border: 1px solid #FDE68A; color: #B45309;
+      padding: 8px 10px; margin-bottom: 4px; border-radius: 10px;
+      background: var(--record-peach-bg); border: 1px solid rgba(217, 91, 0, 0.2); color: var(--record-peach-ink);
       font-size: 11.5px; line-height: 1.45; word-break: break-word;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-run-btn {
       display: inline-flex; align-items: center; justify-content: center;
-      height: 26px; min-height: 26px; padding: 0 12px;
-      border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1;
+      height: 28px; min-height: 28px; padding: 0 13px;
+      border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1;
       white-space: nowrap; box-shadow: none;
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
@@ -478,18 +492,18 @@
       background: var(--record-white); border: 1px solid var(--record-strong); color: var(--record-ink); font-weight: 500;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-secondary:enabled:hover {
-      background: var(--record-hover); border-color: var(--record-ink); color: var(--record-ink);
+      background: var(--record-hover); border-color: rgba(23, 23, 23, 0.22); color: var(--record-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-stop {
-      background: #FEF2F2; border: 1px solid #FECACA; color: #B91C1C;
+      background: var(--record-rose-bg); border: 1px solid rgba(196, 43, 110, 0.22); color: var(--record-rose-fg);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-run-btn.is-stop:enabled:hover {
-      background: #FEE2E2; border-color: #B91C1C;
+      background: #F9CEE3; border-color: var(--record-rose-fg); color: var(--record-rose-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-dashboard-btn {
       display: inline-flex; align-items: center;
-      height: 26px; min-height: 26px; padding: 0 7px;
-      border-radius: 6px; border: 1px solid transparent;
+      height: 28px; min-height: 28px; padding: 0 10px;
+      border-radius: 999px; border: 1px solid transparent;
       background: transparent; color: var(--record-muted);
       font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
       transition: background-color 0.14s ease, color 0.14s ease;
@@ -500,41 +514,41 @@
     .boss-job-helper-ai-body { display: flex; flex-direction: column; gap: 10px; }
     .boss-job-helper-ai-body:empty { display: none; }
     .boss-job-helper-ai-progress-card {
-      border-top: 1px solid var(--record-hairline);
-      padding: 10px 2px 2px;
-      background: transparent; border-radius: 0;
-      display: flex; flex-direction: column; gap: 7px;
+      border: 1px solid rgba(124, 77, 255, 0.18);
+      padding: 12px 14px;
+      background: var(--record-white); border-radius: 14px;
+      display: flex; flex-direction: column; gap: 8px;
     }
     .boss-job-helper-ai-progress-top {
       display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
     }
     .boss-job-helper-ai-progress-head {
       display: inline-flex; align-items: center; gap: 7px;
-      font-size: 12px; font-weight: 600; color: var(--record-ink);
+      font-size: 12.5px; font-weight: 600; color: var(--record-lav-fg);
       font-variant-numeric: tabular-nums;
     }
     .boss-job-helper-ai-progress-stage { font-size: 12px; color: var(--record-muted); }
     .boss-job-helper-ai-progress-track {
-      width: 100%; height: 2px; border-radius: 999px; background: var(--record-hairline); overflow: hidden;
+      width: 100%; height: 3px; border-radius: 999px; background: var(--record-lav-bg); overflow: hidden;
     }
     .boss-job-helper-ai-progress-fill {
       height: 100%; width: 16%; border-radius: 999px;
-      background: #111110;
+      background: var(--record-lav-fg);
       transition: width 0.35s ease;
     }
-    .boss-job-helper-ai-progress-note { margin: 0; font-size: 11.5px; color: var(--record-subtle); }
+    .boss-job-helper-ai-progress-note { margin: 0; font-size: 11.5px; color: var(--record-muted); }
     .boss-job-helper-ai-banner {
       display: flex; align-items: center; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap;
-      padding: 8px 10px; border-radius: 6px; font-size: 12px; line-height: 1.45;
+      padding: 9px 12px; border-radius: 12px; font-size: 12px; line-height: 1.45;
     }
     .boss-job-helper-ai-banner.is-stale {
-      background: #FFFBEB; border: 1px solid #FDE68A; color: #B45309;
+      background: var(--record-peach-bg); border: 1px solid rgba(217, 91, 0, 0.2); color: var(--record-peach-ink);
     }
     .boss-job-helper-ai-banner.is-upgrade {
-      background: #EFF6FF; border: 1px solid #BFDBFE; color: #1D4ED8;
+      background: var(--record-ice); border: 1px solid var(--record-ice-border); color: var(--record-ice-ink);
     }
     .boss-job-helper-ai-banner.is-error {
-      background: #FEF2F2; border: 1px solid #FECACA; color: #B91C1C;
+      background: var(--record-rose-surface); border: 1px solid var(--record-rose-border); color: var(--record-rose-fg);
     }
     .boss-job-helper-ai-banner.is-muted {
       background: var(--record-hover); border: 1px solid var(--record-rule); color: var(--record-muted);
@@ -543,8 +557,8 @@
     .boss-job-helper-ai-banner-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .boss-job-helper-record-bar .boss-job-helper-ai-mini-btn {
       display: inline-flex; align-items: center; justify-content: center;
-      height: 25px; min-height: 25px; padding: 0 9px;
-      border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 1;
+      height: 26px; min-height: 26px; padding: 0 11px;
+      border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 1;
       white-space: nowrap; box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-mini-btn:not(.boss-job-helper-record-primary):enabled:hover {
@@ -566,7 +580,7 @@
       font-weight: 600; color: var(--record-ink);
     }
     .boss-job-helper-ai-inline-notice.is-warn .boss-job-helper-ai-inline-notice-text strong {
-      color: #B45309;
+      color: var(--record-peach-ink);
     }
     .boss-job-helper-ai-inline-notice-actions {
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none;
@@ -575,27 +589,30 @@
     .boss-job-helper-ai-sheet {
       background: var(--record-white);
       border: 1px solid var(--record-rule);
-      border-radius: 8px;
-      padding: 16px 18px;
+      border-radius: 16px;
+      padding: 18px 20px;
+      box-shadow: none;
       display: flex; flex-direction: column; gap: 14px;
     }
-    .boss-job-helper-ai-verdict-section { display: flex; flex-direction: column; gap: 7px; }
+    .boss-job-helper-ai-verdict-section { display: flex; flex-direction: column; gap: 8px; }
     .boss-job-helper-ai-verdict-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .boss-job-helper-ai-verdict {
       display: inline-flex; align-items: center; gap: 6px;
-      font-size: 13.5px; font-weight: 700; line-height: 1.3;
-      color: var(--verdict-color, #5C5C58);
+      padding: 3px 10px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 600; line-height: 1.3;
+      background: var(--verdict-bg, var(--record-hover));
+      color: var(--verdict-color, var(--record-muted));
     }
-    .boss-job-helper-ai-verdict.is-ai-strong { --verdict-color: #15803D; }
-    .boss-job-helper-ai-verdict.is-ai-stretch { --verdict-color: #B45309; }
-    .boss-job-helper-ai-verdict.is-ai-caution { --verdict-color: #B91C1C; }
-    .boss-job-helper-ai-verdict.is-ai-jdonly { --verdict-color: #5C5C58; }
+    .boss-job-helper-ai-verdict.is-ai-strong { --verdict-bg: var(--record-sage-bg); --verdict-color: var(--record-sage-fg); }
+    .boss-job-helper-ai-verdict.is-ai-stretch { --verdict-bg: var(--record-peach-bg); --verdict-color: var(--record-peach-ink); }
+    .boss-job-helper-ai-verdict.is-ai-caution { --verdict-bg: var(--record-rose-bg); --verdict-color: var(--record-rose-fg); }
+    .boss-job-helper-ai-verdict.is-ai-jdonly { --verdict-bg: var(--record-ice); --verdict-color: var(--record-ice-ink); }
     .boss-job-helper-ai-verdict-dot {
       width: 7px; height: 7px; border-radius: 50%; flex: none;
-      background: var(--verdict-color, #5C5C58);
+      background: var(--verdict-color, var(--record-muted));
     }
-    .boss-job-helper-ai-mode-tag { font-size: 11.5px; color: var(--record-subtle); font-weight: 500; }
-    .boss-job-helper-ai-summary { margin: 0; font-size: 13px; line-height: 1.68; color: var(--record-ink); }
+    .boss-job-helper-ai-mode-tag { font-size: 11.5px; color: var(--record-muted); font-weight: 500; }
+    .boss-job-helper-ai-summary { margin: 0; font-size: 13.5px; line-height: 1.65; color: var(--record-ink); }
     .boss-job-helper-ai-inline-upgrade {
       border-top: 1px solid var(--record-hairline); padding-top: 10px; margin-top: 2px;
       display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
@@ -603,77 +620,97 @@
     }
     .boss-job-helper-ai-section {
       border-top: 1px solid var(--record-hairline); padding-top: 12px;
-      display: flex; flex-direction: column; gap: 6px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .boss-job-helper-ai-section:has(.boss-job-helper-ai-risk-list) {
+      border-top: 0;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--record-rose-surface);
+      border: 1px solid var(--record-rose-border);
+    }
+    .boss-job-helper-ai-section:has(.boss-job-helper-ai-risk-list) .boss-job-helper-ai-section-title {
+      color: var(--record-rose-fg);
     }
     .boss-job-helper-ai-section-title {
-      margin: 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--record-subtle);
+      margin: 0; font-size: 12px; font-weight: 600; letter-spacing: -0.01em; color: var(--record-muted);
     }
-    .boss-job-helper-ai-pair-list { display: flex; flex-direction: column; }
+    .boss-job-helper-ai-pair-list { display: flex; flex-direction: column; gap: 4px; }
     .boss-job-helper-ai-pair-row {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 8px 20px; padding: 10px 0;
-      border-top: 1px solid #F2F2EF;
+      gap: 8px 18px; padding: 10px 12px;
+      border-radius: 10px; background: var(--record-paper);
+      transition: background-color 0.13s ease;
     }
-    .boss-job-helper-ai-pair-row:first-child { border-top: 0; padding-top: 2px; }
-    .boss-job-helper-ai-pair-row:last-child { padding-bottom: 0; }
+    .boss-job-helper-ai-pair-row:hover { background: var(--record-hover); }
     .boss-job-helper-ai-pair-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
     .boss-job-helper-ai-pair-label {
-      font-size: 11px; font-weight: 600; letter-spacing: 0.01em; color: var(--record-subtle);
+      display: inline-flex; align-items: center; width: fit-content;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.01em; color: var(--record-muted);
     }
-    .boss-job-helper-ai-pair-label.is-ok { color: #15803D; }
-    .boss-job-helper-ai-pair-label.is-warn { color: #B45309; }
+    .boss-job-helper-ai-pair-label.is-ok {
+      padding: 1px 7px; border-radius: 999px;
+      background: var(--record-sage-bg); color: var(--record-sage-fg);
+    }
+    .boss-job-helper-ai-pair-label.is-warn {
+      padding: 1px 7px; border-radius: 999px;
+      background: var(--record-peach-bg); color: var(--record-peach-ink);
+    }
     .boss-job-helper-ai-pair-text { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--record-ink); word-break: break-word; }
     .boss-job-helper-ai-bullet-list, .boss-job-helper-ai-risk-list {
       margin: 2px 0 0; padding: 0 0 0 16px;
       display: flex; flex-direction: column; gap: 6px;
       font-size: 12.5px; line-height: 1.6; color: var(--record-ink);
     }
-    .boss-job-helper-ai-bullet-list li::marker { color: var(--record-subtle); }
-    .boss-job-helper-ai-risk-list li::marker { color: #B91C1C; }
+    .boss-job-helper-ai-bullet-list li::marker { color: var(--record-muted); }
+    .boss-job-helper-ai-risk-list li::marker { color: var(--record-rose-fg); }
     .boss-job-helper-ai-footer {
       border-top: 1px solid var(--record-hairline); padding-top: 10px;
-      font-size: 11px; line-height: 1.4; color: var(--record-subtle);
+      font-size: 11.5px; line-height: 1.4; color: var(--record-muted);
       font-variant-numeric: tabular-nums;
     }
     .boss-job-helper-record-bar [hidden] { display: none !important; }
-    .boss-job-helper-record-field { display: grid; gap: 4px; min-width: 0; font-weight: 600; color: var(--record-ink); }
-    .boss-job-helper-record-field :is(input, textarea) { display: block; min-width: 0; width: 100%; padding: 6px 8px;
-      box-sizing: border-box; font-weight: 400; border-color: #E6E6E2; }
-    .boss-job-helper-record-field :is(input, textarea):focus { border-color: var(--record-ink); }
-    .boss-job-helper-record-field textarea { resize: vertical; }
-    .boss-job-helper-record-ann-list { list-style: none; margin: 4px 0 0; padding: 0; }
+    .boss-job-helper-record-field { display: grid; gap: 5px; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--record-ink); }
+    .boss-job-helper-record-field :is(input, textarea) { display: block; min-width: 0; width: 100%; padding: 8px 11px;
+      box-sizing: border-box; font-weight: 400; border: 1px solid var(--record-strong); border-radius: 10px; background: var(--record-white);
+      transition: border-color 0.14s ease; }
+    .boss-job-helper-record-field :is(input, textarea):focus { border-color: var(--record-accent); outline: none; }
+    .boss-job-helper-record-field textarea { resize: vertical; line-height: 1.6; }
+    .boss-job-helper-record-ann-list { list-style: none; margin: 6px 0 0; padding: 0; }
     .boss-job-helper-record-ann-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start;
-      gap: 8px; padding: 8px 0; border-top: 1px solid var(--record-hairline); overflow-wrap: anywhere; }
+      gap: 8px; padding: 9px 10px; border-radius: 10px; border-top: 1px solid var(--record-hairline); overflow-wrap: anywhere;
+      transition: background-color 0.13s ease; }
+    .boss-job-helper-record-ann-list li:hover { background: var(--record-hover); }
     .boss-job-helper-record-ann-list q, .boss-job-helper-record-ann-list p { display: block; margin: 0; white-space: pre-wrap; }
-    .boss-job-helper-record-ann-list p, .boss-job-helper-record-hint { color: var(--record-muted); margin: 0; }
+    .boss-job-helper-record-ann-list p, .boss-job-helper-record-hint { color: var(--record-muted); margin: 0; font-size: 12px; }
     .boss-job-helper-record-status:empty { display: none; }
-    .boss-job-helper-record-status { color: var(--record-ink); font-size: 12px; margin: 0; }
-    .boss-job-helper-record-bar > .boss-job-helper-record-status { padding: 0 12px 8px; }
+    .boss-job-helper-record-status { color: var(--record-muted); font-size: 12px; margin: 0; }
+    .boss-job-helper-record-bar > .boss-job-helper-record-status { padding: 0 14px 10px; }
     .boss-job-helper-record-popover { position: fixed; z-index: 2147483647; width: max-content;
       max-width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto;
-      padding: 6px; border: 1px solid var(--record-rule); border-radius: 8px; background: var(--record-white);
-      box-shadow: 0 12px 32px rgba(17, 17, 16, 0.08), 0 1px 3px rgba(17, 17, 16, 0.04); }
-    .boss-job-helper-record-popover form { display: grid; gap: 8px; padding: 6px; width: 260px; max-width: 100%; }
-    .boss-job-helper-record-popover q { display: block; overflow-wrap: anywhere; margin: 0; color: var(--record-muted); }
+      padding: 8px; border: 1px solid var(--record-rule); border-radius: 14px; background: var(--record-white);
+      box-shadow: var(--record-shadow-float); }
+    .boss-job-helper-record-popover form { display: grid; gap: 10px; padding: 6px; width: 264px; max-width: 100%; }
+    .boss-job-helper-record-popover q { display: block; overflow-wrap: anywhere; margin: 0; color: var(--record-muted); font-size: 12px; }
     .boss-job-helper-record-colors { display: flex; align-items: center; gap: 4px; padding: 0; margin: 0; border: 0; }
-    .boss-job-helper-record-colors legend { padding: 0; font-weight: 600; }
+    .boss-job-helper-record-colors legend { padding: 0; font-weight: 600; font-size: 12px; color: var(--record-ink); }
     .boss-job-helper-record-color { display: grid; place-items: center; width: 28px; height: 28px; cursor: pointer; }
     .boss-job-helper-record-color input { position: absolute; opacity: 0; }
-    .boss-job-helper-record-color input:is(:focus-visible, :checked) + span { outline: 2px solid var(--record-ink); outline-offset: 2px; }
+    .boss-job-helper-record-color input:is(:focus-visible, :checked) + span { outline: 2px solid var(--record-accent); outline-offset: 2px; }
     .boss-job-helper-record-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--record-ann); }
     .boss-job-helper-record-ann-list .boss-job-helper-record-dot { margin-top: 5px; }
     .boss-job-helper-record-color .boss-job-helper-record-dot { width: 14px; height: 14px; }
-    :is(.boss-job-helper-ann, .boss-job-helper-record-dot).is-amber { --record-ann: #B45309; }
-    :is(.boss-job-helper-ann, .boss-job-helper-record-dot).is-green { --record-ann: #15803D; }
-    :is(.boss-job-helper-ann, .boss-job-helper-record-dot).is-red { --record-ann: #B91C1C; }
+    :is(.boss-job-helper-ann, .boss-job-helper-record-dot).is-amber { --record-ann: #D95B00; }
+    :is(.boss-job-helper-ann, .boss-job-helper-record-dot).is-green { --record-ann: #3F7D20; }
+    :is(.boss-job-helper-ann, .boss-job-helper-record-dot).is-red { --record-ann: #C42B6E; }
     .boss-job-helper-ann { border-bottom: 2px solid var(--record-ann); }
     .boss-job-helper-history-badge { display: inline-flex; align-items: center; margin: 4px 8px 6px;
-      border: 1px solid var(--record-rule); border-radius: 6px; background: var(--record-white); color: var(--record-muted);
+      border: 1px solid var(--record-rule); border-radius: 999px; background: var(--record-white); color: var(--record-muted);
       font-size: 12px; font-weight: 500;
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease; }
     .boss-job-helper-history-badge:hover { background: var(--record-hover); border-color: var(--record-strong); color: var(--record-ink); }
-    .boss-job-helper-history-badge.is-same { color: var(--record-ink); background: var(--record-paper); border-color: var(--record-rule); font-weight: 600; }
-    .boss-job-helper-history-badge.is-same:hover { background: var(--record-hover); border-color: var(--record-strong); color: var(--record-ink); }
+    .boss-job-helper-history-badge.is-same { color: var(--record-ice-ink); background: var(--record-ice); border-color: var(--record-ice-border); font-weight: 600; }
+    .boss-job-helper-history-badge.is-same:hover { background: #D9EFFF; border-color: #9DD5FF; color: var(--record-ice-ink); }
   `);
 
   const records = new Map();
@@ -740,6 +777,53 @@
     icon.setAttribute('stroke-linejoin', 'round');
     const path = document.createElementNS(ns, 'path');
     path.setAttribute('d', line);
+    icon.append(path);
+    return icon;
+  }
+
+  function brandMarkIcon(size = 18) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns, 'svg');
+    icon.setAttribute('width', String(size));
+    icon.setAttribute('height', String(size));
+    icon.setAttribute('viewBox', '0 0 18 18');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('fill', 'none');
+    const rect = document.createElementNS(ns, 'rect');
+    rect.setAttribute('width', '18');
+    rect.setAttribute('height', '18');
+    rect.setAttribute('rx', '5.2');
+    rect.setAttribute('fill', '#009BFF');
+    const group = document.createElementNS(ns, 'g');
+    group.setAttribute('transform', 'translate(2.5 2.6) scale(0.8125)');
+    const mainSail = document.createElementNS(ns, 'path');
+    mainSail.setAttribute('d', 'M8.5 2L3.5 11.5H8.5V2Z');
+    mainSail.setAttribute('fill', '#FFFFFF');
+    const jibSail = document.createElementNS(ns, 'path');
+    jibSail.setAttribute('d', 'M9.6 4.8L13 11.5H9.6V4.8Z');
+    jibSail.setAttribute('fill', '#FFFFFF');
+    jibSail.setAttribute('fill-opacity', '0.72');
+    const hull = document.createElementNS(ns, 'path');
+    hull.setAttribute('d', 'M2.6 13H13.4');
+    hull.setAttribute('stroke', '#FFFFFF');
+    hull.setAttribute('stroke-width', '1.5');
+    hull.setAttribute('stroke-linecap', 'round');
+    group.append(mainSail, jibSail, hull);
+    icon.append(rect, group);
+    return icon;
+  }
+
+  function sparkleIcon(size = 12) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(ns, 'svg');
+    icon.setAttribute('width', String(size));
+    icon.setAttribute('height', String(size));
+    icon.setAttribute('viewBox', '0 0 16 16');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('fill', 'none');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M8 1.8L9.55 6.45L14.2 8L9.55 9.55L8 14.2L6.45 9.55L1.8 8L6.45 6.45L8 1.8Z');
+    path.setAttribute('fill', 'currentColor');
     icon.append(path);
     return icon;
   }
@@ -2133,7 +2217,7 @@
     const stageIndex = JOB_STAGES.findIndex(({ key }) => key === stageKey);
     const tracked = Boolean(record && stageIndex >= 0);
     const closed = tracked && isClosedStage(stageKey);
-    const color = STAGE_COLORS[stageKey] || '#5C5C58';
+    const color = STAGE_COLORS[stageKey] || '#5C5C62';
 
     view.stageCapsule.classList.toggle('is-tracked', tracked);
     view.stageTrigger.classList.toggle('is-tracked', tracked);
@@ -2170,7 +2254,8 @@
     const bar = element('section', 'boss-job-helper-record-bar');
     bar.setAttribute('aria-label', '新岗 · 岗位档案');
     const row = element('div', 'boss-job-helper-record-row');
-    const brand = element('span', 'boss-job-helper-record-brand', '新岗');
+    const brand = element('span', 'boss-job-helper-record-brand');
+    brand.append(brandMarkIcon(18), element('span', '', '新岗'));
     brand.title = '新岗 · 岗位档案';
 
     const stageCapsule = element('div', 'boss-job-helper-stage-capsule');
@@ -2239,7 +2324,7 @@
     const aiBtnPulse = element('span', 'boss-job-helper-ai-pulse');
     aiBtnPulse.setAttribute('aria-hidden', 'true');
     aiBtnPulse.hidden = true;
-    const aiBtnIcon = actionIcon('M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z', 13);
+    const aiBtnIcon = sparkleIcon(12);
     const aiBtnLabel = element('span', 'boss-job-helper-ai-btn-label', '匹配诊断');
     const aiBtnStale = element('span', 'boss-job-helper-ai-btn-stale');
     aiBtnStale.hidden = true;

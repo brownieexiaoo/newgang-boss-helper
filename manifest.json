@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "新岗 · BOSS 找岗助手",
-  "version": "2.4.1",
+  "version": "2.5.0",
   "description": "BOSS 直聘求职全流程助手：按 Tab 筛选、JD 批注、公司拉黑、招呼模板、投递看板、本地 Agent 简历回填与简历 × JD 助手（JD 匹配诊断、定制开场白、面试提纲）；全流程数据自动写入本地金库，重绑原目录即可恢复。",
   "permissions": ["storage", "sidePanel", "nativeMessaging"],
   "host_permissions": ["https://www.zhipin.com/*"],

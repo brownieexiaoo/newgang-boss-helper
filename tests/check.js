@@ -54,6 +54,50 @@ for (const entry of manifest.content_scripts) {
   }
 }
 
+// 2b. Branch / prerelease version contract (ENG-03)
+const checkBranchManifestContract = (branchName, manifestObj, isReleaseTag = false) => {
+  const hasTestName = typeof manifestObj.name === 'string' && manifestObj.name.includes('[测试版]');
+  const hasTestTitle = typeof manifestObj.action?.default_title === 'string' && manifestObj.action.default_title.includes('[测试版]');
+  const hasVersionName = Object.hasOwn(manifestObj, 'version_name');
+  if (isReleaseTag || branchName === 'main') {
+    assert(!hasTestName, 'Formal release on main/tag must not contain "[测试版]" in manifest.name');
+    assert(!hasTestTitle, 'Formal release on main/tag must not contain "[测试版]" in manifest.action.default_title');
+    assert(!hasVersionName, 'Formal release on main/tag must not define manifest.version_name');
+  } else if (branchName) {
+    assert(hasTestName, `Non-main branch "${branchName}" must include "[测试版]" in manifest.name`);
+    assert(hasTestTitle, `Non-main branch "${branchName}" must include "[测试版]" in manifest.action.default_title`);
+    assert(
+      typeof manifestObj.version_name === 'string' &&
+        manifestObj.version_name.startsWith(`${manifestObj.version}-`) &&
+        /-(?:rc|beta|alpha)\.\d+/i.test(manifestObj.version_name),
+      `Non-main branch "${branchName}" must set manifest.version_name starting with "${manifestObj.version}-" (e.g. "${manifestObj.version}-rc.1 测试版")`
+    );
+  }
+};
+{
+  let currentBranch = '';
+  try {
+    const rawBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (rawBranch && rawBranch !== 'HEAD') {
+      currentBranch = rawBranch;
+    } else if (process.env.GITHUB_HEAD_REF) {
+      currentBranch = process.env.GITHUB_HEAD_REF.trim();
+    } else if (process.env.GITHUB_REF_TYPE === 'branch' && process.env.GITHUB_REF_NAME) {
+      currentBranch = process.env.GITHUB_REF_NAME.trim();
+    }
+  } catch {
+    // Non-git export (e.g. release zip); skip branch check.
+  }
+  const isReleaseTag = process.env.GITHUB_REF_TYPE === 'tag';
+  checkBranchManifestContract(currentBranch, manifest, isReleaseTag);
+
+  // Self-verify both directions of the branch contract
+  assert.throws(() => checkBranchManifestContract('feat/sample', { name: '新岗', version: '2.5.0', action: { default_title: '新岗' } }));
+  assert.throws(() => checkBranchManifestContract('main', { name: '新岗 [测试版]', version: '2.5.0', version_name: '2.5.0-rc.1 测试版', action: { default_title: '新岗 [测试版]' } }));
+  checkBranchManifestContract('main', { name: '新岗', version: '2.5.0', action: { default_title: '新岗' } });
+  checkBranchManifestContract('feat/sample', { name: '新岗 [测试版]', version: '2.5.0', version_name: '2.5.0-rc.1 测试版', action: { default_title: '新岗 [测试版]' } });
+}
+
 // 3. DOM ID contract check (popup, dashboard and resume side panel)
 for (const script of ['popup.js', 'dashboard.js', 'resume-panel.mjs']) {
   const base = path.parse(script).name;
