@@ -20,6 +20,9 @@
   --ab-sky: #009BFF;
   --ab-sky-hover: #008AE8;
   --ab-sky-active: #007AD1;
+  --ab-cta: #0066B3;
+  --ab-cta-hover: #005699;
+  --ab-cta-active: #004880;
   --ab-ice: #E6F4FF;
   --ab-ice-hover: #D9EFFF;
   --ab-ice-ink: #0077CC;
@@ -86,9 +89,9 @@
   --ink-3: var(--ab-faint);
   --muted: var(--ab-secondary);
 
-  --accent: var(--ab-sky);
-  --accent-hover: var(--ab-sky-hover);
-  --accent-active: var(--ab-sky-active);
+  --accent: var(--ab-cta);
+  --accent-hover: var(--ab-cta-hover);
+  --accent-active: var(--ab-cta-active);
   --accent-soft: var(--ab-ice);
   --accent-border: var(--ab-ice-border);
 
@@ -1074,22 +1077,22 @@ body[data-vault-gate="gated"] #new-job-modal {
 }
 
 .btn-primary {
-  background: var(--ab-sky);
-  border-color: var(--ab-sky);
+  background: var(--ab-cta);
+  border-color: var(--ab-cta);
   color: #FFFFFF;
   font-weight: 600;
   border-radius: var(--radius-pill);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
-  border-color: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
+  border-color: var(--ab-cta-hover);
   color: #FFFFFF;
 }
 
 .btn-primary:active:not(:disabled) {
-  background: var(--ab-sky-active);
-  border-color: var(--ab-sky-active);
+  background: var(--ab-cta-active);
+  border-color: var(--ab-cta-active);
   transform: scale(0.985);
 }
 
@@ -1108,15 +1111,15 @@ body[data-vault-gate="gated"] #new-job-modal {
 }
 
 .btn-secondary.is-dirty {
-  background: var(--ab-sky);
-  border-color: var(--ab-sky);
+  background: var(--ab-cta);
+  border-color: var(--ab-cta);
   color: #FFFFFF;
   font-weight: 600;
 }
 
 .btn-secondary.is-dirty:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
-  border-color: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
+  border-color: var(--ab-cta-hover);
   color: #FFFFFF;
 }
 
@@ -1161,8 +1164,8 @@ body[data-vault-gate="gated"] #new-job-modal {
   height: 32px;
   padding: 0 13px;
   border-radius: var(--radius-pill);
-  background: var(--ab-sky);
-  border-color: var(--ab-sky);
+  background: var(--ab-cta);
+  border-color: var(--ab-cta);
   color: #FFFFFF;
   font-size: 12.5px;
   font-weight: 600;
@@ -1170,14 +1173,14 @@ body[data-vault-gate="gated"] #new-job-modal {
 }
 
 #new-job-btn:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
-  border-color: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
+  border-color: var(--ab-cta-hover);
   color: #FFFFFF;
 }
 
 #new-job-btn:active:not(:disabled) {
-  background: var(--ab-sky-active);
-  border-color: var(--ab-sky-active);
+  background: var(--ab-cta-active);
+  border-color: var(--ab-cta-active);
   transform: scale(0.985);
 }
 
@@ -1202,28 +1205,28 @@ body[data-vault-gate="gated"] #new-job-modal {
 
 #editor-save-btn.is-dirty {
   opacity: 1;
-  background: var(--ab-sky);
-  border-color: var(--ab-sky);
+  background: var(--ab-cta);
+  border-color: var(--ab-cta);
   color: #FFFFFF;
   font-weight: 600;
 }
 
 #editor-save-btn.is-dirty:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
-  border-color: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
+  border-color: var(--ab-cta-hover);
   color: #FFFFFF;
 }
 
 #aiApplyManualBtn {
-  background: var(--ab-sky);
-  border-color: var(--ab-sky);
+  background: var(--ab-cta);
+  border-color: var(--ab-cta);
   color: #FFFFFF;
   font-weight: 600;
 }
 
 #aiApplyManualBtn:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
-  border-color: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
+  border-color: var(--ab-cta-hover);
 }
 
 #editor-delete-btn:hover:not(:disabled) {
@@ -3681,7 +3684,7 @@ body[data-vault-gate="gated"] #new-job-modal {
 .ai-block:has(.ai-pair-card.is-gap) .ai-block-title::before {
   content: '!';
   background: var(--med-peach-bg);
-  color: var(--med-peach-fg);
+  color: var(--med-peach-ink);
 }
 
 /* Soft Rose Callout for Risks */

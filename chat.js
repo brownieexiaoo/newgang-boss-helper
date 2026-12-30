@@ -700,7 +700,7 @@
         background: #E2F2B8; border-color: rgba(63, 125, 32, 0.2); color: #3F7D20;
       }
       ${popoverSelector} .boss-job-helper-ai-strip.is-warn {
-        background: #FFE4CC; border-color: rgba(217, 91, 0, 0.2); color: #D95B00;
+        background: #FFE4CC; border-color: rgba(217, 91, 0, 0.2); color: #A34100;
       }
       ${popoverSelector} .boss-job-helper-ai-strip.is-danger {
         background: #FCE0EE; border-color: rgba(196, 43, 110, 0.2); color: #C42B6E;
@@ -718,7 +718,7 @@
         background: #F5F5F7; color: #5C5C62; border: 0;
       }
       ${popoverSelector} .boss-job-helper-ai-badge.is-warn {
-        background: #FFE4CC; color: #D95B00;
+        background: #FFE4CC; color: #A34100;
       }
       ${popoverSelector} .boss-job-helper-ai-badge.is-accent {
         padding: 2px 9px; background: #E8DFFF; color: #7C4DFF; font-size: 11.5px; font-weight: 600;
@@ -804,11 +804,11 @@
       }
       ${popoverSelector} .boss-job-helper-ai-btn-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
       ${popoverSelector} .boss-job-helper-ai-primary {
-        min-height: 30px; padding: 0 14px; border: 1px solid #009BFF; border-radius: 999px;
-        background: #009BFF; color: #FFFFFF; font-size: 12.5px; font-weight: 600; cursor: pointer;
+        min-height: 30px; padding: 0 14px; border: 1px solid #0066B3; border-radius: 999px;
+        background: #0066B3; color: #FFFFFF; font-size: 12.5px; font-weight: 600; cursor: pointer;
         transition: background-color 0.13s ease, border-color 0.13s ease;
       }
-      ${popoverSelector} .boss-job-helper-ai-primary:hover:enabled { background: #008AE8; border-color: #008AE8; }
+      ${popoverSelector} .boss-job-helper-ai-primary:hover:enabled { background: #005699; border-color: #005699; }
       ${popoverSelector} .boss-job-helper-ai-primary:disabled { opacity: 0.42; cursor: not-allowed; }
       ${popoverSelector} .boss-job-helper-ai-secondary {
         min-height: 28px; padding: 0 11px; border: 0; border-radius: 999px;
@@ -867,18 +867,18 @@
         display: flex; align-items: center; gap: 6px; margin-top: 2px;
       }
       ${popoverSelector} .boss-job-helper-ai-fill-btn {
-        min-height: 28px; padding: 0 12px; border: 1px solid #009BFF; border-radius: 999px;
-        background: #009BFF; color: #FFFFFF; font-size: 12px; font-weight: 600; cursor: pointer;
+        min-height: 28px; padding: 0 12px; border: 1px solid #0066B3; border-radius: 999px;
+        background: #0066B3; color: #FFFFFF; font-size: 12px; font-weight: 600; cursor: pointer;
         white-space: nowrap; transition: background-color 0.13s ease, border-color 0.13s ease;
       }
       ${popoverSelector} .boss-job-helper-ai-fill-btn:hover {
-        background: #008AE8; border-color: #008AE8; color: #FFFFFF;
+        background: #005699; border-color: #005699; color: #FFFFFF;
       }
 
       ${popoverSelector} .boss-job-helper-ai-confirm {
         display: flex; flex-direction: column; gap: 6px; padding: 9px 11px;
         border: 1px solid rgba(217, 91, 0, 0.2); border-radius: 10px; background: #FFE4CC;
-        color: #D95B00; font-size: 12px; font-weight: 500;
+        color: #A34100; font-size: 12px; font-weight: 500;
       }
       ${popoverSelector} .boss-job-helper-ai-confirm-btns { display: flex; flex-wrap: wrap; gap: 6px; }
       ${popoverSelector} .boss-job-helper-ai-confirm-btn {
@@ -890,10 +890,10 @@
         border-color: rgba(23, 23, 23, 0.18); background: #F5F5F7; color: #1F1F23;
       }
       ${popoverSelector} .boss-job-helper-ai-confirm-btn.is-primary {
-        background: #009BFF; border-color: #009BFF; color: #FFFFFF; font-weight: 600;
+        background: #0066B3; border-color: #0066B3; color: #FFFFFF; font-weight: 600;
       }
       ${popoverSelector} .boss-job-helper-ai-confirm-btn.is-primary:hover {
-        background: #008AE8; border-color: #008AE8; color: #FFFFFF;
+        background: #005699; border-color: #005699; color: #FFFFFF;
       }
 
       ${popoverSelector} .boss-job-helper-ai-manual {

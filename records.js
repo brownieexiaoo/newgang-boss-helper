@@ -85,6 +85,7 @@
       --record-white: #FFFFFF; --record-paper: #FAFAFA; --record-hover: #F5F5F7; --record-active: #F2F2F5;
       --record-rule: rgba(23, 23, 23, 0.08); --record-hairline: #F0F0F3; --record-strong: rgba(23, 23, 23, 0.14);
       --record-ink: #1F1F23; --record-accent: #009BFF; --record-accent-hover: #008AE8;
+      --record-cta: #0066B3; --record-cta-hover: #005699;
       --record-ice: #E6F4FF; --record-ice-ink: #0077CC; --record-ice-border: #BFE3FF;
       --record-muted: #5C5C62; --record-subtle: #6E6E73;
       --record-lav-bg: #E8DFFF; --record-lav-fg: #7C4DFF; --record-lav-ink: #5A2ED6;
@@ -189,7 +190,7 @@
       background: #D6EC9F; border-color: rgba(63, 125, 32, 0.34); color: var(--record-sage-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-stretch {
-      background: var(--record-peach-bg); border-color: rgba(217, 91, 0, 0.22); color: var(--record-peach-fg); box-shadow: none;
+      background: var(--record-peach-bg); border-color: rgba(217, 91, 0, 0.22); color: var(--record-peach-ink); box-shadow: none;
     }
     .boss-job-helper-record-bar .boss-job-helper-record-ai.is-ai-stretch:enabled:hover {
       background: #FFD7B3; border-color: rgba(217, 91, 0, 0.34); color: var(--record-peach-ink);
@@ -358,10 +359,10 @@
       .boss-job-helper-stage-expand { transition: none; }
     }
     .boss-job-helper-record-bar .boss-job-helper-record-primary, .boss-job-helper-record-popover .boss-job-helper-record-primary {
-      background: var(--record-accent); border-color: var(--record-accent); color: #FFFFFF; font-weight: 600; border-radius: 999px; }
+      background: var(--record-cta); border-color: var(--record-cta); color: #FFFFFF; font-weight: 600; border-radius: 999px; }
     .boss-job-helper-record-bar .boss-job-helper-record-primary:enabled:hover,
     .boss-job-helper-record-popover .boss-job-helper-record-primary:enabled:hover {
-      background: var(--record-accent-hover); border-color: var(--record-accent-hover); color: #FFFFFF; }
+      background: var(--record-cta-hover); border-color: var(--record-cta-hover); color: #FFFFFF; }
     .boss-job-helper-record-bar .boss-job-helper-record-actions button:not(.boss-job-helper-record-primary):not(.boss-job-helper-record-delete):enabled:hover,
     .boss-job-helper-record-popover button:not(.boss-job-helper-record-primary):enabled:hover {
       background: var(--record-hover); border-color: var(--record-strong); color: var(--record-ink); }
@@ -420,7 +421,7 @@
       background: var(--record-hover); border-color: rgba(23, 23, 23, 0.24); color: var(--record-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-warn {
-      background: var(--record-peach-bg); border-color: transparent; color: var(--record-peach-fg);
+      background: var(--record-peach-bg); border-color: transparent; color: var(--record-peach-ink);
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn.is-warn:enabled:hover {
       background: #FFD7B3; border-color: transparent; color: var(--record-peach-ink);
@@ -429,7 +430,7 @@
     .boss-job-helper-record-bar .boss-job-helper-ai-picker-btn[aria-expanded="true"] .boss-job-helper-ai-picker-label {
       color: var(--record-ice-ink); opacity: 0.85;
     }
-    .boss-job-helper-ai-picker-btn.is-warn .boss-job-helper-ai-picker-label { color: var(--record-peach-fg); opacity: 0.9; }
+    .boss-job-helper-ai-picker-btn.is-warn .boss-job-helper-ai-picker-label { color: var(--record-peach-ink); opacity: 0.9; }
     .boss-job-helper-ai-picker-value {
       min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600;
     }
@@ -477,7 +478,7 @@
     .boss-job-helper-ai-menu-empty { padding: 8px 10px; font-size: 12px; line-height: 1.5; color: var(--record-muted); }
     .boss-job-helper-ai-menu-notice {
       padding: 8px 10px; margin-bottom: 4px; border-radius: 10px;
-      background: var(--record-peach-bg); border: 1px solid rgba(217, 91, 0, 0.2); color: var(--record-peach-fg);
+      background: var(--record-peach-bg); border: 1px solid rgba(217, 91, 0, 0.2); color: var(--record-peach-ink);
       font-size: 11.5px; line-height: 1.45; word-break: break-word;
     }
     .boss-job-helper-record-bar .boss-job-helper-ai-run-btn {
@@ -541,7 +542,7 @@
       padding: 9px 12px; border-radius: 12px; font-size: 12px; line-height: 1.45;
     }
     .boss-job-helper-ai-banner.is-stale {
-      background: var(--record-peach-bg); border: 1px solid rgba(217, 91, 0, 0.2); color: var(--record-peach-fg);
+      background: var(--record-peach-bg); border: 1px solid rgba(217, 91, 0, 0.2); color: var(--record-peach-ink);
     }
     .boss-job-helper-ai-banner.is-upgrade {
       background: var(--record-ice); border: 1px solid var(--record-ice-border); color: var(--record-ice-ink);
@@ -579,7 +580,7 @@
       font-weight: 600; color: var(--record-ink);
     }
     .boss-job-helper-ai-inline-notice.is-warn .boss-job-helper-ai-inline-notice-text strong {
-      color: var(--record-peach-fg);
+      color: var(--record-peach-ink);
     }
     .boss-job-helper-ai-inline-notice-actions {
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none;
@@ -603,7 +604,7 @@
       color: var(--verdict-color, var(--record-muted));
     }
     .boss-job-helper-ai-verdict.is-ai-strong { --verdict-bg: var(--record-sage-bg); --verdict-color: var(--record-sage-fg); }
-    .boss-job-helper-ai-verdict.is-ai-stretch { --verdict-bg: var(--record-peach-bg); --verdict-color: var(--record-peach-fg); }
+    .boss-job-helper-ai-verdict.is-ai-stretch { --verdict-bg: var(--record-peach-bg); --verdict-color: var(--record-peach-ink); }
     .boss-job-helper-ai-verdict.is-ai-caution { --verdict-bg: var(--record-rose-bg); --verdict-color: var(--record-rose-fg); }
     .boss-job-helper-ai-verdict.is-ai-jdonly { --verdict-bg: var(--record-ice); --verdict-color: var(--record-ice-ink); }
     .boss-job-helper-ai-verdict-dot {
@@ -653,7 +654,7 @@
     }
     .boss-job-helper-ai-pair-label.is-warn {
       padding: 1px 7px; border-radius: 999px;
-      background: var(--record-peach-bg); color: var(--record-peach-fg);
+      background: var(--record-peach-bg); color: var(--record-peach-ink);
     }
     .boss-job-helper-ai-pair-text { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--record-ink); word-break: break-word; }
     .boss-job-helper-ai-bullet-list, .boss-job-helper-ai-risk-list {

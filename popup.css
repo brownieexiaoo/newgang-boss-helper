@@ -19,6 +19,9 @@
   /* === Sky-Azure Brand & Selection Tokens === */
   --ab-sky: #009BFF;
   --ab-sky-hover: #008AE8;
+  --ab-cta: #0066B3;
+  --ab-cta-hover: #005699;
+  --ab-cta-active: #004880;
   --ab-ice: #E6F4FF;
   --ab-ice-ink: #0077CC;
   --ab-ice-ink-aa: #0066B3;
@@ -182,7 +185,7 @@ textarea {
 
 .med-peach {
   background: var(--ab-peach-bg);
-  color: var(--ab-peach-fg);
+  color: var(--ab-peach-ink);
 }
 
 .med-rose {
@@ -240,14 +243,14 @@ textarea {
 }
 
 .btn-primary {
-  background: var(--ab-sky);
+  background: var(--ab-cta);
   border-color: transparent;
   color: #FFFFFF;
   font-weight: 600;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
 }
 
 .btn-secondary {
@@ -263,14 +266,14 @@ textarea {
 }
 
 .btn-secondary.is-dirty {
-  background: var(--ab-sky);
+  background: var(--ab-cta);
   border-color: transparent;
   color: #FFFFFF;
   font-weight: 600;
 }
 
 .btn-secondary.is-dirty:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
   border-color: transparent;
   color: #FFFFFF;
 }
@@ -621,14 +624,14 @@ textarea {
 
 .header-dashboard-btn {
   padding: 0 11px;
-  background: var(--ab-sky);
+  background: var(--ab-cta);
   border-color: transparent;
   color: #FFFFFF;
   font-weight: 600;
 }
 
 .header-dashboard-btn:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
   border-color: transparent;
   color: #FFFFFF;
 }
@@ -802,13 +805,13 @@ textarea {
 }
 
 .vault-status-bar.is-unbound .vault-status-action {
-  background: var(--ab-sky);
+  background: var(--ab-cta);
   border-color: transparent;
   color: #FFFFFF;
 }
 
 .vault-status-bar.is-unbound .vault-status-action:hover:not(:disabled) {
-  background: var(--ab-sky-hover);
+  background: var(--ab-cta-hover);
   color: #FFFFFF;
 }
 
@@ -871,7 +874,7 @@ body[data-vault-gate="gated"] {
 .vault-gate[data-vault-state="bridge_missing"] .vault-gate-icon,
 .vault-gate.is-warn .vault-gate-icon {
   background: var(--ab-peach-bg);
-  color: var(--ab-peach-fg);
+  color: var(--ab-peach-ink);
 }
 
 .vault-gate.is-error .vault-gate-icon {
@@ -2145,7 +2148,7 @@ body[data-vault-gate="gated"] {
   font-size: 10px;
   font-weight: 600;
   color: #FFFFFF;
-  background: var(--ab-sky);
+  background: var(--ab-cta);
   border-radius: var(--radius-pill);
   padding: 0 6px;
   line-height: 1.6;

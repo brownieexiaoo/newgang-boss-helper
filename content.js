@@ -304,10 +304,10 @@
         background: #F5F5F7; color: #1F1F23; text-decoration: none;
       }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-save {
-        padding: 4px 12px; background: #009BFF; color: #FFFFFF; font-weight: 600;
+        padding: 4px 12px; background: #0066B3; color: #FFFFFF; font-weight: 600;
       }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-save:hover {
-        background: #008AE8; color: #FFFFFF;
+        background: #005699; color: #FFFFFF;
       }
       ${uiSelector}.boss-job-helper-quickbar .boss-job-helper-hide-current {
         display: inline-flex; align-items: center; gap: 5px;
@@ -396,7 +396,7 @@
       }
       .boss-job-helper-drawer-reason[data-category='manualHidden'] { background: #F2F2F5; color: #1F1F23; }
       .boss-job-helper-drawer-reason[data-category='companyBlocked'] { background: #FCE0EE; color: #C42B6E; }
-      .boss-job-helper-drawer-reason[data-category='filtered'] { background: #FFE4CC; color: #D95B00; }
+      .boss-job-helper-drawer-reason[data-category='filtered'] { background: #FFE4CC; color: #A34100; }
       .boss-job-helper-drawer .boss-job-helper-drawer-action {
         padding: 2px 9px; min-height: 24px; border-radius: 999px; color: #0077CC; font-weight: 600;
       }
@@ -436,7 +436,7 @@
         max-width: 100%; box-sizing: border-box; padding: 2px 10px; border-radius: 999px; overflow-wrap: anywhere;
       }
       ${uiSelector}.boss-job-helper-jd-banner .boss-job-helper-jd-activity {
-        background: #FFE4CC; color: #D95B00; font-weight: 600;
+        background: #FFE4CC; color: #A34100; font-weight: 600;
       }
     `);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];

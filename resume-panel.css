@@ -22,6 +22,9 @@
   --sky: #009BFF;
   --sky-hover: #008AE8;
   --sky-active: #007AD1;
+  --cta: #0066B3;
+  --cta-hover: #005699;
+  --cta-active: #004880;
   --ice: #E6F4FF;
   --ice-ink: #0077CC;
   --ice-ink-aa: #0066B3;
@@ -364,19 +367,19 @@ textarea {
 }
 
 .btn-primary {
-  background: var(--sky);
-  border-color: var(--sky);
+  background: var(--cta);
+  border-color: var(--cta);
   color: #FFFFFF;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--sky-hover);
-  border-color: var(--sky-hover);
+  background: var(--cta-hover);
+  border-color: var(--cta-hover);
 }
 
 .btn-primary:active:not(:disabled) {
-  background: var(--sky-active);
-  border-color: var(--sky-active);
+  background: var(--cta-active);
+  border-color: var(--cta-active);
   transform: scale(0.985);
 }
 
@@ -619,14 +622,14 @@ textarea {
 }
 
 .btn-focus-chip[aria-pressed="true"] {
-  background: var(--sky);
-  border-color: var(--sky);
+  background: var(--cta);
+  border-color: var(--cta);
   color: #FFFFFF;
 }
 
 .btn-focus-chip[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--sky-hover);
-  border-color: var(--sky-hover);
+  background: var(--cta-hover);
+  border-color: var(--cta-hover);
   color: #FFFFFF;
 }
 
@@ -933,7 +936,7 @@ textarea {
   align-items: center;
   padding: 0 7px;
   border-radius: var(--radius-pill);
-  background: var(--sky);
+  background: var(--cta);
   color: #FFFFFF;
   font-size: 10px;
   font-weight: 600;
@@ -1034,8 +1037,8 @@ textarea {
 
 .history-item:hover:not(.is-disabled) .btn-history-load:hover:not(:disabled),
 .history-item.is-active .btn-history-load:hover:not(:disabled) {
-  background: var(--sky);
-  border-color: var(--sky);
+  background: var(--cta);
+  border-color: var(--cta);
   color: #FFFFFF;
 }
 

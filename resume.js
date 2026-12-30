@@ -170,16 +170,16 @@
       ${ENTRY_SELECTOR} button {
         display: inline-flex; align-items: center; gap: 6px;
         min-height: 32px; padding: 0 14px; margin: 0;
-        border: 1px solid #009BFF; border-radius: 999px;
-        background: #009BFF; color: #FFFFFF; font: inherit; font-weight: 600; letter-spacing: -0.01em;
+        border: 1px solid #0066B3; border-radius: 999px;
+        background: #0066B3; color: #FFFFFF; font: inherit; font-weight: 600; letter-spacing: -0.01em;
         box-shadow: none; cursor: pointer;
         transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
       }
       ${ENTRY_SELECTOR} button::before {
         content: ''; width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.92); flex: none;
       }
-      ${ENTRY_SELECTOR} button:hover { background: #008AE8; border-color: #008AE8; color: #FFFFFF; }
-      ${ENTRY_SELECTOR} button:active { background: #007AD1; border-color: #007AD1; transform: scale(0.985); }
+      ${ENTRY_SELECTOR} button:hover { background: #005699; border-color: #005699; color: #FFFFFF; }
+      ${ENTRY_SELECTOR} button:active { background: #004880; border-color: #004880; transform: scale(0.985); }
       ${ENTRY_SELECTOR} button:focus-visible { outline: 2px solid #009BFF; outline-offset: 2px; }
       ${ENTRY_SELECTOR} [role="status"] {
         max-width: 32ch; padding: 5px 10px; border: 1px solid rgba(23, 23, 23, 0.08); border-radius: 10px;
