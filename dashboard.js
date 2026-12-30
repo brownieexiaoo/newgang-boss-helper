@@ -121,6 +121,14 @@
     editorSaveBtn: document.getElementById('editor-save-btn'),
     editorMemo: document.getElementById('editor-memo'),
 
+    detailTabAnalysisBtn: document.getElementById('detailTabAnalysisBtn'),
+    detailTabNotesBtn: document.getElementById('detailTabNotesBtn'),
+    detailTabJdBtn: document.getElementById('detailTabJdBtn'),
+    detailPanelAnalysis: document.getElementById('detailPanelAnalysis'),
+    detailPanelNotes: document.getElementById('detailPanelNotes'),
+    detailPanelJd: document.getElementById('detailPanelJd'),
+    detailNotesBadge: document.getElementById('detailNotesBadge'),
+
     aiCopilotSection: document.getElementById('aiCopilotSection'),
     aiSummaryBadge: document.getElementById('aiSummaryBadge'),
     aiSummaryStaleBadge: document.getElementById('aiSummaryStaleBadge'),
@@ -157,6 +165,8 @@
     editorAnnotationsEmpty: document.getElementById('editor-annotations-empty'),
     editorAnnotationsList: document.getElementById('editor-annotations-list'),
     addAnnotationForm: document.getElementById('add-annotation-form'),
+    annFormToggleBtn: document.getElementById('annFormToggleBtn'),
+    annFormCancelBtn: document.getElementById('annFormCancelBtn'),
     annColorPicker: document.getElementById('ann-color-picker'),
     annQuoteInput: document.getElementById('ann-quote-input'),
     annNoteInput: document.getElementById('ann-note-input'),
@@ -208,6 +218,8 @@
     recordsById: new Map(),
     records: [],
     selectedId: null,
+    editorRecordId: null,
+    activeDetailTab: 'analysis',
     stageFilter: 'all',
     searchQuery: '',
     isDirty: false,
@@ -240,6 +252,12 @@
       lastManualPromptMeta: null,
     },
   };
+
+  const DETAIL_TABS = [
+    ['analysis', els.detailTabAnalysisBtn, els.detailPanelAnalysis],
+    ['notes', els.detailTabNotesBtn, els.detailPanelNotes],
+    ['jd', els.detailTabJdBtn, els.detailPanelJd],
+  ];
 
   const EDITOR_DRAFT_FIELDS = [
     ['title', () => els.editorTitle],
@@ -413,16 +431,27 @@
     }
   }
 
+  function setDetailActiveTab(tab) {
+    state.activeDetailTab = tab;
+    for (const [key, button, panel] of DETAIL_TABS) {
+      const active = key === state.activeDetailTab;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', active ? 'true' : 'false');
+      button.tabIndex = active ? 0 : -1;
+      panel.hidden = !active;
+    }
+  }
+
   function applyHashPanel(panel) {
     const tab = resolvePanelToCopilotTab(panel);
     if (!tab) return;
-    if (els.aiCopilotSection) {
-      els.aiCopilotSection.open = true;
-    }
+    setDetailActiveTab('analysis');
     setCopilotActiveTab(tab);
-    requestAnimationFrame(() => {
-      els.aiCopilotSection?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    });
+    if (els.aiCopilotSection) {
+      requestAnimationFrame(() => {
+        els.aiCopilotSection.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      });
+    }
   }
 
   function rebuildSortedRecords() {
@@ -2418,9 +2447,21 @@
     els.annColorPicker.replaceChildren(frag);
   }
 
+  function renderDetailNotesBadge(annotationCount, memo) {
+    const label = annotationCount > 0 ? String(annotationCount) : (memo.trim() ? '有笔记' : '');
+    els.detailNotesBadge.textContent = label;
+    els.detailNotesBadge.hidden = !label;
+  }
+
+  function setAnnotationFormOpen(open) {
+    els.addAnnotationForm.hidden = !open;
+    els.annFormToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
   function renderAnnotations(record) {
     const annotations = Array.isArray(record.annotations) ? record.annotations : [];
     els.editorAnnotationsCount.textContent = String(annotations.length);
+    renderDetailNotesBadge(annotations.length, els.editorMemo.value);
 
     // Preserve uncommitted annotation note drafts if the user is editing an annotation when a background update arrives.
     const uncommittedDrafts = new Map();
@@ -3310,6 +3351,45 @@
     return banner;
   }
 
+  function createCopilotPairList(items, rowClass, columns) {
+    const grid = document.createElement('div');
+    grid.className = 'ai-pair-list';
+    grid.setAttribute('role', 'table');
+
+    const head = document.createElement('div');
+    head.className = 'ai-pair-head';
+    head.setAttribute('role', 'row');
+    for (const { label, tone } of columns) {
+      const heading = document.createElement('span');
+      if (tone) heading.className = tone;
+      heading.setAttribute('role', 'columnheader');
+      heading.textContent = label;
+      head.appendChild(heading);
+    }
+    grid.appendChild(head);
+
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.className = `ai-pair-card ${rowClass}`;
+      row.setAttribute('role', 'row');
+      for (const { label, field } of columns) {
+        const cell = document.createElement('div');
+        cell.className = 'ai-pair-col';
+        cell.dataset.label = label;
+        cell.setAttribute('role', 'cell');
+
+        const text = document.createElement('p');
+        text.className = 'ai-pair-text';
+        text.textContent = item[field];
+        cell.appendChild(text);
+        row.appendChild(cell);
+      }
+      grid.appendChild(row);
+    }
+
+    return grid;
+  }
+
   function renderMatchResult(container, match, resumes) {
     const wrap = document.createElement('div');
     wrap.className = 'ai-result-stack';
@@ -3381,41 +3461,14 @@
       heading.className = 'ai-block-title';
       heading.textContent = '匹配证据';
       sec.appendChild(heading);
-
-      const grid = document.createElement('div');
-      grid.className = 'ai-pair-list';
-      for (const item of match.highlights) {
-        const card = document.createElement('div');
-        card.className = 'ai-pair-card is-evidence';
-
-        const left = document.createElement('div');
-        left.className = 'ai-pair-col';
-        const leftLabel = document.createElement('span');
-        leftLabel.className = 'ai-pair-label';
-        leftLabel.textContent = 'JD 要求';
-        const leftText = document.createElement('p');
-        leftText.className = 'ai-pair-text';
-        leftText.textContent = item.requirement;
-        left.append(leftLabel, leftText);
-
-        const right = document.createElement('div');
-        right.className = 'ai-pair-col';
-        const rightLabel = document.createElement('span');
-        rightLabel.className = 'ai-pair-label is-ok';
-        rightLabel.textContent = '简历证据';
-        const rightText = document.createElement('p');
-        rightText.className = 'ai-pair-text';
-        rightText.textContent = item.evidence;
-        right.append(rightLabel, rightText);
-
-        card.append(left, right);
-        grid.appendChild(card);
-      }
-      sec.appendChild(grid);
+      sec.appendChild(createCopilotPairList(match.highlights, 'is-evidence', [
+        { label: 'JD 要求', field: 'requirement' },
+        { label: '简历证据', field: 'evidence', tone: 'is-ok' },
+      ]));
       wrap.appendChild(sec);
     }
 
-    // Key Gaps & Mitigation (two-column cards)
+    // Key Gaps & Mitigation (two-column rows)
     if (match.mode === 'resume_jd' && Array.isArray(match.gaps) && match.gaps.length > 0) {
       const sec = document.createElement('div');
       sec.className = 'ai-block';
@@ -3424,37 +3477,10 @@
       heading.className = 'ai-block-title';
       heading.textContent = '缺口与应对';
       sec.appendChild(heading);
-
-      const grid = document.createElement('div');
-      grid.className = 'ai-pair-list';
-      for (const item of match.gaps) {
-        const card = document.createElement('div');
-        card.className = 'ai-pair-card is-gap';
-
-        const left = document.createElement('div');
-        left.className = 'ai-pair-col';
-        const leftLabel = document.createElement('span');
-        leftLabel.className = 'ai-pair-label is-warn';
-        leftLabel.textContent = '能力缺口';
-        const leftText = document.createElement('p');
-        leftText.className = 'ai-pair-text';
-        leftText.textContent = item.gap;
-        left.append(leftLabel, leftText);
-
-        const right = document.createElement('div');
-        right.className = 'ai-pair-col';
-        const rightLabel = document.createElement('span');
-        rightLabel.className = 'ai-pair-label';
-        rightLabel.textContent = '沟通 / 面试应对';
-        const rightText = document.createElement('p');
-        rightText.className = 'ai-pair-text';
-        rightText.textContent = item.mitigation;
-        right.append(rightLabel, rightText);
-
-        card.append(left, right);
-        grid.appendChild(card);
-      }
-      sec.appendChild(grid);
+      sec.appendChild(createCopilotPairList(match.gaps, 'is-gap', [
+        { label: '能力缺口', field: 'gap', tone: 'is-warn' },
+        { label: '应对思路', field: 'mitigation' },
+      ]));
       wrap.appendChild(sec);
     }
 
@@ -3664,37 +3690,10 @@
       heading.className = 'ai-block-title';
       heading.textContent = '短板与应对';
       sec.appendChild(heading);
-
-      const grid = document.createElement('div');
-      grid.className = 'ai-pair-list';
-      for (const item of interview.weaknessDefenses) {
-        const card = document.createElement('div');
-        card.className = 'ai-pair-card is-gap';
-
-        const left = document.createElement('div');
-        left.className = 'ai-pair-col';
-        const leftLabel = document.createElement('span');
-        leftLabel.className = 'ai-pair-label is-warn';
-        leftLabel.textContent = '可能追问';
-        const leftText = document.createElement('p');
-        leftText.className = 'ai-pair-text';
-        leftText.textContent = item.point;
-        left.append(leftLabel, leftText);
-
-        const right = document.createElement('div');
-        right.className = 'ai-pair-col';
-        const rightLabel = document.createElement('span');
-        rightLabel.className = 'ai-pair-label';
-        rightLabel.textContent = '防守口径';
-        const rightText = document.createElement('p');
-        rightText.className = 'ai-pair-text';
-        rightText.textContent = item.defense;
-        right.append(rightLabel, rightText);
-
-        card.append(left, right);
-        grid.appendChild(card);
-      }
-      sec.appendChild(grid);
+      sec.appendChild(createCopilotPairList(interview.weaknessDefenses, 'is-gap', [
+        { label: '可能追问', field: 'point', tone: 'is-warn' },
+        { label: '防守口径', field: 'defense' },
+      ]));
       wrap.appendChild(sec);
     }
 
@@ -3830,9 +3829,9 @@
     }
 
     if ((task === 'match' || task === 'interview') && !current.jdText.trim()) {
-      showToast('当前岗位暂无 JD 原文，请先在下方「JD 原文备份」补充后再分析', 'error', 4200);
-      if (els.editorJdDetails) els.editorJdDetails.open = true;
-      els.editorJdText?.focus();
+      showToast('当前岗位暂无 JD 原文，请先在「JD 与记录」补充后再分析', 'error', 4200);
+      setDetailActiveTab('jd');
+      els.editorJdText.focus();
       return;
     }
 
@@ -4272,12 +4271,20 @@
 
   function renderEditor(record, options = {}) {
     const { preserveDraft = false } = options;
+    const recordId = record?.id ?? null;
+    if (state.editorRecordId !== recordId) {
+      state.editorRecordId = recordId;
+      setAnnotationFormOpen(false);
+      els.annQuoteInput.value = '';
+      els.annNoteInput.value = '';
+    }
 
     if (!record) {
       els.editorView.hidden = true;
       els.editorEmpty.hidden = false;
       els.editorEmptyDemoBtn.hidden = state.records.length > 0;
       els.editorDeleteConfirm.hidden = true;
+      renderDetailNotesBadge(0, '');
       setDirty(false);
       return;
     }
@@ -5156,6 +5163,33 @@
       }
     });
 
+    for (const [index, [tab, button]] of DETAIL_TABS.entries()) {
+      button.addEventListener('click', () => setDetailActiveTab(tab));
+      button.addEventListener('keydown', (event) => {
+        let nextIndex;
+        switch (event.key) {
+          case 'ArrowLeft':
+            nextIndex = (index + DETAIL_TABS.length - 1) % DETAIL_TABS.length;
+            break;
+          case 'ArrowRight':
+            nextIndex = (index + 1) % DETAIL_TABS.length;
+            break;
+          case 'Home':
+            nextIndex = 0;
+            break;
+          case 'End':
+            nextIndex = DETAIL_TABS.length - 1;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        const [nextTab, nextButton] = DETAIL_TABS[nextIndex];
+        setDetailActiveTab(nextTab);
+        nextButton.focus();
+      });
+    }
+
     // Editor dirty tracking (per-field Set for partial saves and non-clobbering sync)
     for (const [fieldName, getInput] of EDITOR_DRAFT_FIELDS) {
       const input = getInput();
@@ -5166,6 +5200,8 @@
         markFieldDirty(fieldName);
         if (fieldName === 'jdText') {
           updateJdLengthBadge(input.value);
+        } else if (fieldName === 'memo') {
+          renderDetailNotesBadge(active.annotations.length, input.value);
         }
         if (fieldName !== 'nextStep' && fieldName !== 'memo') {
           renderCopilotHeaderSummary(active);
@@ -5201,12 +5237,18 @@
     });
 
     // Annotations form
+    els.annFormToggleBtn.addEventListener('click', () => {
+      const open = els.addAnnotationForm.hidden;
+      setAnnotationFormOpen(open);
+      if (open) els.annNoteInput.focus();
+    });
+    els.annFormCancelBtn.addEventListener('click', () => {
+      setAnnotationFormOpen(false);
+      els.annFormToggleBtn.focus();
+    });
     els.addAnnotationForm.addEventListener('submit', handleAddAnnotation);
 
-    // JD copy button (prevent toggling <details>)
-    els.editorCopyJdBtn.addEventListener('click', async (event) => {
-      event.preventDefault();
-      event.stopPropagation();
+    els.editorCopyJdBtn.addEventListener('click', async () => {
       const text = els.editorJdText.value.trim();
       if (!text) {
         showToast('暂无 JD 原文可复制', 'error');
@@ -5216,7 +5258,7 @@
         await navigator.clipboard.writeText(text);
         showToast('已复制 JD 原文到剪贴板', 'ok');
       } catch {
-        showToast('复制失败，请展开下方文本框手动复制', 'error');
+        showToast('复制失败，请在 JD 文本框手动复制', 'error');
       }
     });
 
