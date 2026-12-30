@@ -5,7 +5,7 @@
 
   const {
     jobId, searchUrl, summary, excluded, presetKey, presetSummary, pageKind, parseTerms,
-    resolveTabFilter, countActiveFilterDimensions, parseSalaryRange, cardFilterReason,
+    resolveTabFilter, countActiveFilterDimensions, parseSalaryRange, decodeSalaryText, cardFilterReason,
     parseActivityRank, isLowActivity, normalizeCompanyName, isCompanyBlocked, normalizeHighlightRules,
   } = globalThis.JobCore;
   const local = chrome.storage.local;
@@ -1130,7 +1130,9 @@
     return {
       title: element.querySelector(nameSelector)?.textContent.trim() || '',
       company: element.querySelector(companySelector)?.textContent.trim() || '',
-      salary: firstCardText(element, salarySelector),
+      salary: typeof decodeSalaryText === 'function'
+        ? decodeSalaryText(firstCardText(element, salarySelector))
+        : firstCardText(element, salarySelector),
       area: firstCardText(element, areaSelector),
       url: jobUrl(id),
     };

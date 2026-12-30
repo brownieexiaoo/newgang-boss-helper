@@ -474,14 +474,47 @@ if (chrome.storage?.onChanged?.addListener) {
   chrome.storage?.local?.onChanged?.addListener(onVaultStorageChanged);
 }
 
+async function healEncodedJobSalaries(storage) {
+  const core = globalThis.JobCore;
+  if (!core?.decodeSalaryText || !storage?.get || !storage?.set) return;
+  let all;
+  try {
+    all = await storage.get(null);
+  } catch {
+    return;
+  }
+  const jobIds = [];
+  for (const [key, raw] of Object.entries(all || {})) {
+    if (!key.startsWith('job:') || !raw || typeof raw !== 'object') continue;
+    if (typeof raw.salary === 'string' && /[\uE031-\uE03A]/.test(raw.salary)) {
+      jobIds.push(key.slice(4));
+    }
+  }
+  for (const jobId of jobIds) {
+    await queueJobMutation(jobId, async () => {
+      const storageKey = `job:${jobId}`;
+      const values = await storage.get(storageKey);
+      const current = values?.[storageKey];
+      if (!current || typeof current !== 'object' || typeof current.salary !== 'string') return;
+      const decoded = core.decodeSalaryText(current.salary);
+      if (decoded !== current.salary) {
+        await storage.set({ [storageKey]: { ...current, salary: decoded } });
+      }
+    }).catch(() => {});
+  }
+}
+
 function syncVaultOnWake() {
   const vault = globalThis.JobVault;
   const storage = chrome.storage?.local;
   if (!vault || !storage?.get || !storage?.set) return;
 
-  return getVaultStatus(vault, storage).then(({ meta }) => {
-    if (meta.dirty && meta.permissionState === 'granted') return syncVaultNow('startup');
-  }).catch(() => {});
+  return healEncodedJobSalaries(storage)
+    .then(() => getVaultStatus(vault, storage))
+    .then(({ meta }) => {
+      if (meta.dirty && meta.permissionState === 'granted') return syncVaultNow('startup');
+    })
+    .catch(() => {});
 }
 
 chrome.runtime?.onStartup?.addListener?.(syncVaultOnWake);

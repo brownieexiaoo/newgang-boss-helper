@@ -176,7 +176,11 @@ assert.strictEqual(C.areaFiltered('上海·浦东新区·临港', '浦东', '临
 assert.strictEqual(C.areaFiltered('', '浦东', '临港'), false);
 assert.deepStrictEqual(C.parseSalaryRange('20-35K·15薪'), { min: 20, max: 35 });
 assert.strictEqual(C.parseSalaryRange('300-400元/天'), null);
+assert.strictEqual(C.decodeSalaryText('\ue032\ue036-\ue033\ue036K·\ue032\ue035薪'), '15-25K·14薪');
+assert.deepStrictEqual(C.parseSalaryRange('\ue032\ue036-\ue033\ue036K·\ue032\ue035薪'), { min: 15, max: 25 });
+assert.strictEqual(C.normalizeJobRecord({ id: 'j-pua', salary: '\ue032\ue037-\ue034\ue031K' }).salary, '16-30K');
 assert.strictEqual(C.parseSalaryRange('\ue031\ue038-\ue033\ue030K'), null);
+assert.strictEqual(C.parseSalaryRange('\ue100\ue101-\ue102\ue103K'), null);
 assert.strictEqual(C.parseActivityRank('刚刚活跃'), 0);
 assert.strictEqual(C.parseActivityRank('本月活跃'), 4);
 assert.strictEqual(C.isLowActivity('本月活跃'), true);

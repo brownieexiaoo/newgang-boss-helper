@@ -408,9 +408,24 @@
     return cfg;
   }
 
+  function decodeSalaryText(text) {
+    if (typeof text !== 'string') return '';
+    let out = '';
+    for (const ch of text) {
+      const code = ch.codePointAt(0);
+      if (code >= 0xE031 && code <= 0xE03A) {
+        out += String(code - 0xE031);
+      } else {
+        out += ch;
+      }
+    }
+    return out.trim();
+  }
+
   function parseSalaryRange(text) {
-    if (typeof text !== 'string' || /元\s*[/／]\s*(?:天|日|小时|时)|\p{Co}/u.test(text)) return null;
-    const match = /(\d+(?:\.\d+)?)(?:\s*[-–—~～至]\s*(\d+(?:\.\d+)?))?\s*k(?![a-z])/i.exec(text);
+    const decoded = decodeSalaryText(text);
+    if (!decoded || /元\s*[/／]\s*(?:天|日|小时|时)|\p{Co}/u.test(decoded)) return null;
+    const match = /(\d+(?:\.\d+)?)(?:\s*[-–—~～至]\s*(\d+(?:\.\d+)?))?\s*k(?![a-z])/i.exec(decoded);
     if (!match) return null;
     const first = Number(match[1]);
     const second = match[2] === undefined ? first : Number(match[2]);
@@ -791,7 +806,7 @@
       id,
       title: trimmedString(raw?.title),
       company: trimmedString(raw?.company),
-      salary: trimmedString(raw?.salary),
+      salary: decodeSalaryText(trimmedString(raw?.salary)),
       area: trimmedString(raw?.area),
       hrName: trimmedString(raw?.hrName),
       hrActive: trimmedString(raw?.hrActive),
@@ -1673,7 +1688,7 @@
     parseActivityRank, activityThresholdRank, isLowActivity, normalizeCompanyName, isCompanyBlocked,
     normalizeHighlightRules, normalizeGreetingTemplates, renderGreetingTemplate,
     emptyTabFilter, normalizeTabFilter, countActiveFilterDimensions, hasActiveFilter, resolveTabFilter,
-    parseSalaryRange, normalizeExperienceTag, normalizeDegreeTag, cardFilterReason,
+    parseSalaryRange, decodeSalaryText, normalizeExperienceTag, normalizeDegreeTag, cardFilterReason,
     JOB_STAGES, JOB_STAGE_MAP, jobStageLabel, normalizeAnnotation, normalizeJobRecord, transitionJobStage,
     jobMarkdownFilename, allocateJobMarkdownFilenames, formatDateTime, renderJobMarkdown, renderSummaryMarkdown, renderSummaryCsv,
     DEMO_JOB_RECORDS, RESUME_HISTORY_KEY, VAULT_META_KEY, BACKUP_SCHEMA_VERSION, isVaultReady, isBackupKey,

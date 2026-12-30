@@ -5,7 +5,7 @@
 
   const {
     jobId, normalizeCompanyName, JOB_STAGES, jobStageLabel, normalizeAnnotation,
-    normalizeJobRecord, computeJdFingerprint, jobMarkdownFilename, renderJobMarkdown,
+    normalizeJobRecord, decodeSalaryText, computeJdFingerprint, jobMarkdownFilename, renderJobMarkdown,
     formatDateTime, RESUME_HISTORY_KEY, COPILOT_SETTINGS_KEY = 'copilotSettings', normalizeCopilotSettings,
   } = globalThis.JobCore;
   const storage = chrome.storage.local;
@@ -1184,6 +1184,10 @@
       }
     }
     result.company ||= firstText(root, ['.boss-info-attr']).split(/\s*[·•｜|]\s*/, 1)[0].trim();
+    if (result.salary) {
+      const decodedSalary = typeof decodeSalaryText === 'function' ? decodeSalaryText(result.salary) : result.salary;
+      result.salary = /\p{Co}/u.test(decodedSalary) ? '' : decodedSalary;
+    }
     return result;
   }
 
